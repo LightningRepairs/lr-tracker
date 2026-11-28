@@ -620,7 +620,9 @@
   .refurb-label .ticket-subject { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .refurb-input { width: 100%; font: inherit; font-size: 12.5px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
   .addon-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-  .addon-line .addon-select { width: auto; max-width: 220px; padding: 2px 6px; font-size: 12px; }
+  .addon-line .addon-select { width: 150px; flex: none; padding: 2px 6px; font-size: 12px; }
+  .device-badges { grid-column: 2 / -1; display: flex; gap: 4px; align-items: center; min-width: 0; }
+  .device-badges .diag-badge { overflow: hidden; text-overflow: ellipsis; }
   .refurb-chip.addon-chip { border-style: dashed; }
   .bt-addon-row td { border-top: 2px solid var(--border); background: color-mix(in srgb, var(--brand-blue) 6%, transparent); }
   .bt-addon-row .booktime-row-label { font-weight: 700; }
@@ -1672,16 +1674,17 @@ function meterBlock(title, actualSec, goalSec, kind) {
     </div>
   `;
 }
+const mdDay = d => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${+m[1]}/${+m[2]}` : (d || ""); };
 function renderCreditBadges(t) {
   const badges = [];
   if (t.diagnosisClaimedBy) {
-    badges.push(`<span class="diag-badge" title="Diagnosis credit claimed">🩺 ${esc(firstName(t.diagnosisClaimedBy))} &middot; ${esc(t.diagnosisClaimedAt)}</span>`);
+    badges.push(`<span class="diag-badge" title="Diagnosis credit claimed by ${esc(PEOPLE[t.diagnosisClaimedBy]?.name || t.diagnosisClaimedBy)} on ${esc(t.diagnosisClaimedAt)}">🩺 Diagnosed by ${esc(firstName(t.diagnosisClaimedBy))} &middot; ${esc(mdDay(t.diagnosisClaimedAt))}</span>`);
   } else if (t.diagnosisLocked) {
     badges.push(`<span class="diag-badge" title="Diagnosis closed out — repair was completed before anyone claimed it">🩺 closed</span>`);
   }
   if (t.repairClaimedBy) {
     const typeLabel = t.repairType ? ` &middot; ${esc(t.repairType)}` : "";
-    badges.push(`<span class="diag-badge" title="Repair credit claimed">&#128295; ${esc(firstName(t.repairClaimedBy))}${typeLabel} &middot; ${esc(t.repairClaimedAt)}</span>`);
+    badges.push(`<span class="diag-badge" title="Repair credit claimed">&#128295; ${esc(firstName(t.repairClaimedBy))}${typeLabel} &middot; ${esc(mdDay(t.repairClaimedAt))}</span>`);
   }
   return badges.join("");
 }
@@ -1792,7 +1795,7 @@ function renderDevicePicker(t, typeOnly) {
     const mins = repairMinutesFor(t, col);
     return `<option value="${esc(col)}" ${t.repairType === col ? "selected" : ""}>${esc(col)}${mins ? ` (${mins}m)` : ""}</option>`;
   }).join("");
-  if (typeOnly) return `<div class="tcell-device">${typeSelect}</div>`;
+  if (typeOnly) { const b = renderCreditBadges(t); return `<div class="tcell-device">${typeSelect}${b ? `<div class="device-badges">${b}</div>` : ""}</div>`; }
   return `
     <div class="tcell-device">
       ${typeSelect}
@@ -1814,7 +1817,8 @@ function renderAddonPicker(t) {
   const opts = addOnColumnsFor(t).filter(c => !have.has(c)).map(c => `<option value="${esc(c)}">${esc(c)} (+${addOnMinutesFor(t, c)}m)</option>`).join("");
   const chips = (t.addons || []).map(a => `<span class="refurb-chip addon-chip">+ ${esc(a)} <b>${addOnMinutesFor(t, a) ?? 0}m</b><button type="button" onclick="removeTicketAddon(${t.id}, ${jsArg(a)})" title="Remove add-on">✕</button></span>`).join("");
   if (!opts && !chips) return "";
-  return `<div class="addon-line">${chips}${opts ? `<select class="device-select addon-select" onchange="addTicketAddon(${t.id}, this.value)"><option value="" selected disabled>+ Add-on…</option>${opts}</select>` : ""}</div>`;
+  // The dropdown stays put on the left; picked add-ons line up to its right.
+  return `<div class="addon-line">${opts ? `<select class="device-select addon-select" onchange="addTicketAddon(${t.id}, this.value)"><option value="" selected disabled>+ Add-on…</option>${opts}</select>` : ""}${chips}</div>`;
 }
 
 /* ----- diagnosis / repair credit ----- */
@@ -1896,10 +1900,11 @@ function renderDiagnosisRow(t) {
   `;
 }
 // Ticket number, customer, credit badges and subject — compact, two short lines.
-function ticketCell(t) {
+// noBadges: the credit badges (🩺 Diagnosed by …) are shown elsewhere in the row (queue rows: next to the Type).
+function ticketCell(t, noBadges) {
   return `
     <a class="tcell-ticket" href="${rsTicketUrl(t.id)}" target="_blank" rel="noopener noreferrer" title="Open ticket #${esc(t.num)} in RepairShopr">
-      <div class="ticket-num">#${esc(t.num ?? "")} <span class="rs-link-icon">↗</span>${t.customer ? ` &middot; ${esc(t.customer)}` : ""} ${renderCreditBadges(t)}</div>
+      <div class="ticket-num">#${esc(t.num ?? "")} <span class="rs-link-icon">↗</span>${t.customer ? ` &middot; ${esc(t.customer)}` : ""} ${noBadges ? "" : renderCreditBadges(t)}</div>
       <div class="ticket-subject" title="${esc(t.subject)}">${esc(t.subject)}</div>
     </a>`;
 }
@@ -2177,9 +2182,26 @@ function creditProblem() {
   const d = state.creditDraft;
   if (d.some(x => !x.personId)) return "Pick a person for every line";
   if (new Set(d.map(x => x.personId)).size !== d.length) return "Each person can only be listed once";
-  if (d.slice(0, -1).some(x => !(parseInt(x.pct, 10) >= 1))) return "Every share needs at least 1%";
-  if (creditRest() < 1) return "That's more than 100% — lower someone's share";
+  if (d.slice(0, -1).some(x => !/^\d+$/.test(String(x.pct)))) return "Type a % for every line (0 is fine)";
+  if (creditRest() < 0) return "That's more than 100% — lower someone's share";
   return "";
+}
+// Who ends up primary when this is saved: the primary keeps it while they have any share; at 0% it goes
+// to whoever has the biggest share (and the ticket is re-assigned to them in RepairShopr).
+function creditNextPrimary() {
+  const d = state.creditDraft;
+  if (creditPct(0) > 0) return d[0].personId;
+  let best = null, bp = 0;
+  d.forEach((x, k) => { const p = creditPct(k); if (p > bp) { bp = p; best = x.personId; } });
+  return best;
+}
+function creditNote(t) {
+  const next = creditNextPrimary(), owner = creditOwner(t);
+  if (!next || next === owner || creditProblem()) return "";
+  const name = esc(PEOPLE[next]?.name || next);
+  return t.isRefurb
+    ? `Saving makes <b>${name}</b> primary on this refurb — you won't be able to change it after.`
+    : `Saving re-assigns this ticket to <b>${name}</b> in RepairShopr (un-assigns it from ${owner === state.me ? "you" : esc(PEOPLE[owner]?.name || "them")}) and makes them primary — you won't be able to change it after.`;
 }
 // Typing only touches the numbers next to it — no re-render, so the cursor never jumps.
 function creditPctInput(ticketId, i, el) {
@@ -2195,6 +2217,7 @@ function creditPctInput(ticketId, i, el) {
   if (rest) rest.textContent = `${creditRest()}%`;
   const problem = creditProblem();
   const msg = document.getElementById(`credit-msg-${ticketId}`); if (msg) msg.textContent = problem;
+  const note = document.getElementById(`credit-note-${ticketId}`); if (note) { const n = creditNote(t); note.innerHTML = n; note.style.display = n ? "" : "none"; }
   const save = document.getElementById(`credit-save-${ticketId}`); if (save) save.disabled = !!problem;
 }
 function creditDraftSet(i, val) { state.creditDraft[i].personId = val; render(); }
@@ -2218,7 +2241,6 @@ function creditMakePrimary(i) {
   d.forEach((x, k) => { x.pct = String(pcts[k]); }); // keep everyone's share as it was
   render();
 }
-function creditGiveAll(personId) { if (personId) { state.creditDraft = [{ personId, pct: "100" }]; render(); } }
 function creditSplitEven() {
   const d = state.creditDraft;
   const even = Math.floor(100 / d.length);
@@ -2229,8 +2251,8 @@ async function saveCredit(ticketId) {
   if (creditProblem()) return;
   const t = findTicket(ticketId);
   const d = state.creditDraft;
-  const shares = d.map((x, i) => ({ personId: x.personId, pct: creditPct(i) }));
-  const primary = d[0].personId;
+  const shares = d.map((x, i) => ({ personId: x.personId, pct: creditPct(i) })).filter(x => x.pct > 0);   // 0% = no share
+  const primary = creditNextPrimary();
   const r = await mutate("/credit", { ticketId, shares, primary });
   if (r) {
     state.creditEditOpen = null;
@@ -2264,19 +2286,12 @@ function renderCreditEditor(t) {
       ${!primary ? `<button class="bt-del" onclick="creditDraftRemove(${i})" title="Remove">✕</button>` : `<span style="width:18px"></span>`}
     </div>`;
   }).join("");
-  const newPrimary = d[0].personId && d[0].personId !== owner;
+  const note = creditNote(t);
   return `
     <div class="credit-editor">
-      <div class="credit-quick">
-        Give all to
-        <select class="device-select" onchange="creditGiveAll(this.value)">
-          <option value="" selected disabled>Person…</option>
-          ${people.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.id === state.me ? " (you)" : ""}</option>`).join("")}
-        </select>
-        <span class="meter-note">— or share it below. ${book ? `Worth ${fmtMin(book)} total.` : "Pick a repair type to give it a value."}</span>
-      </div>
+      <div class="meter-note credit-hint">${book ? `Worth ${fmtMin(book)} total.` : "Pick a repair type to give it a value."} To hand it all to someone, add them and set yourself to 0%.</div>
       ${rows}
-      ${newPrimary ? `<div class="credit-note">Saving re-assigns this ticket to <b>${esc(PEOPLE[d[0].personId]?.name || "")}</b> in RepairShopr and makes them primary — you won't be able to change it after.</div>` : ""}
+      <div class="credit-note" id="credit-note-${t.id}" style="${note ? "" : "display:none"}">${note}</div>
       <div class="credit-actions">
         <button class="btn small ghost" onclick="creditDraftAdd()">+ Share with someone</button>
         ${d.length > 1 ? `<button class="btn small ghost" onclick="creditSplitEven()">Split evenly</button>` : ""}
@@ -2303,7 +2318,7 @@ function renderTicketRow(t) {
 
   return `
     <div class="trow" data-id="${t.id}">
-      ${ticketCell(t)}
+      ${ticketCell(t, true)}
       ${renderDueCell(t)}
       ${statusPill(t)}
       ${renderDevicePicker(t, true)}
