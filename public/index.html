@@ -806,7 +806,7 @@
   .diag-prompt:last-child { border-bottom: none; }
   .diag-ask { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .need-q { font-size: 13.5px; font-weight: 600; min-width: 275px; }
-  .diag-choice { display: inline-flex; flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.25; padding: 5px 12px; font-size: 12px; font-weight: 400; }
+  .diag-choice { display: inline-flex; flex-direction: column; align-items: center; text-align: center; line-height: 1.25; padding: 5px 12px; font-size: 12px; font-weight: 400; }
   .diag-choice b { font-size: 13px; }
   .btn.diag-yes { background: #d4f5dc; border-color: #4caf6a; color: #14361f; }
   .btn.diag-yes:hover { background: #bdeecb; }
@@ -2042,7 +2042,7 @@ function renderDiagPrompt(t) {
   const step2 = state.diagStep[t.id] === "repair";
   const dq = diagQuestionFor(t);
   const ask = step2
-    ? `<span class="need-q">Repair total <b>$${esc(state.diagMinRepairTotal)} or more</b>?</span>
+    ? `<span class="need-q">Is the repair total <b>$${esc(state.diagMinRepairTotal)} or more</b>?</span>
        <span class="diag-btns">
          <button class="btn small diag-yes" onclick="answerDiag(${t.id}, true, true)">Yes</button>
          <button class="btn small diag-no" onclick="answerDiag(${t.id}, true, false)">No</button>
@@ -3430,8 +3430,21 @@ function buildRefurb(r) {
 }
 const refurbRepairs = f => f.repairs || [];
 function findRefurb(negId) { return (state.refurbs || []).find(f => f.id === negId); }
-function addRefurb() {
-  mutate("/refurb", { action: "create" }).then(r => { if (r) setTimeout(() => document.getElementById(`refurb-label-${r.id}`)?.focus(), 50); });
+// Shows the new row right away (the create is quick); the full reload happens in the background.
+let addingRefurb = false;
+async function addRefurb() {
+  if (addingRefurb) return;
+  addingRefurb = true;
+  lastMutationStartedAt = performance.now();   // ignore any reload already in flight (it wouldn't have the new row)
+  try {
+    const r = await api("/refurb", { action: "create" });
+    state.refurbs = [...(state.refurbs || []), buildRefurb({ id: r.id, label: "", issueType: null, subtype: null, model: null, repairs: [], state: "open",
+      bookMinutes: null, timerState: "idle", runningSince: null, spentSec: 0 })];
+    render();
+    document.getElementById(`refurb-label-${r.id}`)?.focus();
+    loadState().catch(() => {});
+  } catch (e) { showToast(e.message, "error"); }
+  finally { addingRefurb = false; }
 }
 function refurbUpdate(negId, patch, optimistic) {
   const f = findRefurb(negId);
@@ -3462,7 +3475,7 @@ function completeRefurb(negId) {
 function reopenRefurb(negId) { mutate("/refurb", { action: "reopen", id: -negId }, () => { state.tickets = state.tickets.filter(t => t.id !== negId); }); }
 function deleteRefurb(negId) {
   const f = findRefurb(negId);
-  if (!confirm(`Delete this refurb${f.label ? ` (${f.label})` : ""}? Its timer time is deleted too.`)) return;
+  if (String(f.label || "").trim() && !confirm(`Delete Refurb #${f.label}? Its timer time is deleted too.`)) return;
   mutate("/refurb", { action: "delete", id: -negId }, () => { state.refurbs = state.refurbs.filter(x => x.id !== negId); });
 }
 function renderRefurbDevice(f) {
