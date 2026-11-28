@@ -301,7 +301,7 @@ async function buildState(me, { force = false } = {}) {
     ...rsList,
     ...extraIds.map(id => {
       const s = stateById.get(id) || {};
-      return { id, num: s.rs_number ? Number(s.rs_number) : null, subject: s.rs_subject || `Ticket ${id}`, status: s.rs_status || "", issueType: s.rs_problem_type || null, rsUserId: s.rs_user_id ?? null, customer: "", notOpen: true };
+      return { id, num: s.rs_number ? Number(s.rs_number) : null, subject: s.rs_subject || `Ticket ${id}`, status: s.rs_status || "", issueType: s.rs_problem_type || null, rsUserId: s.rs_user_id ?? null, customer: s.rs_customer || "", notOpen: true };
     }),
   ];
 
@@ -462,9 +462,9 @@ async function buildState(me, { force = false } = {}) {
     const known = new Set(tickets.map(t => t.id));
     const missing = [...new Set(Object.values(teamStats).flatMap(x => [...x.interacted]))].filter(id => !known.has(id));
     const noteInfo = new Map(notedToday.filter(n => n.ticket).map(n => [n.ticketId, n.ticket]));
-    const stRows = missing.length ? await sql`select ticket_id, rs_number, rs_subject, rs_status from ticket_state where ticket_id = any(${missing}::bigint[])` : [];
-    for (const r of stRows) statTickets[Number(r.ticket_id)] = { num: r.rs_number ? Number(r.rs_number) : null, subject: r.rs_subject || "", status: r.rs_status || "" };
-    for (const id of missing) if (!statTickets[id] && noteInfo.has(id)) { const t = noteInfo.get(id); statTickets[id] = { num: t.num, subject: t.subject, status: t.status }; }
+    const stRows = missing.length ? await sql`select ticket_id, rs_number, rs_subject, rs_status, rs_customer from ticket_state where ticket_id = any(${missing}::bigint[])` : [];
+    for (const r of stRows) statTickets[Number(r.ticket_id)] = { num: r.rs_number ? Number(r.rs_number) : null, subject: r.rs_subject || "", status: r.rs_status || "", customer: r.rs_customer || "" };
+    for (const id of missing) if (!statTickets[id] && noteInfo.has(id)) { const t = noteInfo.get(id); statTickets[id] = { num: t.num, subject: t.subject, status: t.status, customer: t.customer || "" }; }
   }
   const teamStatsOut = Object.fromEntries(Object.entries(teamStats).map(([pid, x]) => [pid, Object.fromEntries(Object.entries(x).map(([k, v]) => [k, [...v]]))]));
 
@@ -1294,7 +1294,12 @@ async function upsertPerson(me, b) {
     if (v != null) await sql`update people set rs_user_id = null where rs_user_id = ${v} and id <> ${p.id}`;
     await sql`update people set rs_user_id = ${v} where id = ${p.id}`;
   }
-  if (b.name !== undefined && String(b.name).trim()) await sql`update people set name = ${String(b.name).trim()} where id = ${p.id}`;
+  if (b.name !== undefined) {   // rename (keeps their id, history, PIN and links); initials follow the new name
+    const name = String(b.name).trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!name) throw new HttpError(400, "Name can't be empty");
+    const initials = name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
+    await sql`update people set name = ${name}, initials = ${initials} where id = ${p.id}`;
+  }
   if (b.active !== undefined) {
     if (p.id === me.id && !b.active) throw new HttpError(400, "You can't deactivate yourself");
     await sql`update people set active = ${!!b.active} where id = ${p.id}`;

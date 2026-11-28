@@ -579,7 +579,7 @@
   /* One compact line per ticket: ticket | status | type/model/repair | book | timer | note/time | outcome */
   .trow {
     display: grid; align-items: center; column-gap: 10px;
-    grid-template-columns: minmax(180px, 1.3fr) 92px 118px minmax(400px, 2.4fr) 56px 150px 50px minmax(170px, 1fr);
+    grid-template-columns: minmax(180px, 1.3fr) 96px 118px minmax(400px, 2.4fr) 64px 158px 50px minmax(170px, 1fr);
     padding: 5px 4px; border-bottom: 1px solid var(--grid); min-height: 44px;
   }
   .trow:last-child { border-bottom: none; }
@@ -589,12 +589,24 @@
   .tcell-ticket .ticket-num { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tcell-ticket .ticket-subject { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tcell-ticket .diag-badge { font-size: 10px; padding: 0 6px; }
-  .trow .ticket-status { justify-self: start; white-space: nowrap; }
+  .trow .ticket-status { justify-self: center; white-space: nowrap; }
   .tcell-device { display: grid; grid-template-columns: 150px 1fr 1fr; gap: 6px; min-width: 0; }
   .tcell-device .device-select { width: 100%; min-width: 0; padding: 4px 6px; }
-  .tcell-device .type-chip { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 4px 10px; }
+  .tcell-device .type-chip { justify-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 4px 10px; }
   .type-chip.unset { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 45%, transparent); }
-  .tcell-book { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); text-align: right; cursor: help; }
+  .tcell-book { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-secondary); text-align: center; cursor: help; }
+  .book-parts { align-items: center; }
+  /* Actual: the time sits in a fixed box at the left of its column (header centered over it), buttons after. */
+  .trow > .timer-controls { padding-left: 8px; }
+  .trow .actual-btn { width: 72px; min-width: 72px; text-align: center; }
+  .trow.thead .h-actual { padding-left: 8px; }
+  .trow.thead .h-actual span { display: inline-block; width: 72px; text-align: center; }
+  .trow.thead > div:nth-child(2), .trow.thead > div:nth-child(3), .trow.thead > div:nth-child(5) { text-align: center; }
+  .device-select:disabled, .tcell-device .device-select:disabled { opacity: 1; background: color-mix(in srgb, var(--text-muted) 16%, var(--surface)); color: var(--text-muted); border-color: color-mix(in srgb, var(--text-muted) 30%, transparent); cursor: not-allowed; }
+  .th-device { display: grid; grid-template-columns: 150px 1fr 1fr; gap: 6px; }
+  .th-device span { text-align: center; }
+  .tcell-due { text-align: center; }
+  .due-pill.refurb-added { background: var(--grid); color: var(--text-secondary); font-weight: 700; }
   .trow .timer-controls { gap: 6px; }
   .trow .timer-display { min-width: 64px; font-size: 12.5px; }
   @media (max-width: 1100px) { .trow.thead { display: none; } }
@@ -641,7 +653,6 @@
   .h-book { color: var(--book) !important; }
   .h-actual { color: var(--actual) !important; }
   .trow.thead { min-height: 0; padding: 0 4px 4px; border-bottom: 1px solid var(--grid); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
-  .trow.thead > div:nth-child(5) { text-align: right; }
   .tcell-due { font-size: 12px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; position: relative; }
   .due-btn { background: transparent; border: 1px dashed transparent; border-radius: 999px; padding: 1px 2px; font: inherit; color: inherit; cursor: pointer; }
   .due-btn:hover { border-color: var(--text-muted); }
@@ -663,7 +674,7 @@
   .stat-detail td { background: var(--bg-soft, rgba(0,0,0,.03)); padding: 8px 12px 10px; }
   .stat-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
   .stat-head .btn { margin-left: auto; }
-  .stat-item { display: grid; grid-template-columns: minmax(200px, 2fr) 130px 2fr; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--grid); font-size: 13px; }
+  .stat-item { display: grid; grid-template-columns: minmax(260px, 2.6fr) 130px 2fr; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--grid); font-size: 13px; }
   .stat-ticket { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
   .stat-status { font-size: 12px; color: var(--text-muted); }
   .stat-tags { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -676,6 +687,8 @@
   .book-parts .missing { color: var(--critical); }
   .refurb-label-entry { display: flex; gap: 6px; align-items: center; }
   .refurb-label-entry .refurb-input { width: 110px; }
+  .rename-btn { width: 24px; height: 24px; font-size: 12px; margin-left: 6px; opacity: .6; }
+  .rename-btn:hover { opacity: 1; }
   .queue-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 10px; }
   .queue-head h2 { margin: 0; }
   @media (max-width: 760px) { .queue-head { grid-template-columns: 1fr; justify-items: start; } }
@@ -1616,10 +1629,14 @@ document.addEventListener("keydown", e => {
 // share of), claimed diagnosis on, or moved from the queue to a waiting status. One row per ticket.
 function myDiagToday(t, uid) { return (t.workLog || []).find(w => w.personId === uid && w.date === state.today && w.outcome === "diagnosis_completed") || null; }
 function myPushToday(t, uid) { return (t.pushedToday || []).find(p => p.personId === uid) || null; }
+// Order: Resolved (you're primary) → credited by someone else (you hold a share) → Diagnosed → Pushed;
+// newest first inside each group.
 function myCompletedTickets(userId) {
   const mine = t => t.completion && t.completion.shares.some(sh => sh.personId === userId);
-  const when = t => Math.max(mine(t) ? t.completion.resolvedAt || 0 : 0, myDiagToday(t, userId)?.loggedAt || 0, myPushToday(t, userId)?.at || 0);
-  return state.tickets.filter(t => mine(t) || myDiagToday(t, userId) || myPushToday(t, userId)).sort((a, b) => when(b) - when(a));
+  const group = t => !mine(t) ? (myDiagToday(t, userId) ? 2 : 3) : (creditOwner(t) === userId ? 0 : 1);
+  const when = t => group(t) <= 1 ? (t.completion.resolvedAt || 0) : group(t) === 2 ? (myDiagToday(t, userId).loggedAt || 0) : (myPushToday(t, userId)?.at || 0);
+  return state.tickets.filter(t => mine(t) || myDiagToday(t, userId) || myPushToday(t, userId))
+    .sort((a, b) => group(a) - group(b) || when(b) - when(a));
 }
 function myShare(t, userId) { const sh = t.completion && t.completion.shares.find(x => x.personId === userId); return sh ? sh.pct : 0; }
 
@@ -1935,7 +1952,8 @@ function renderDay() {
        </div>`
     : `<div class="panel"><div class="meter-note">No repair-time goal for ${esc(state.position)} today.</div></div>`;
 
-  const refurbs = (state.refurbs || []).filter(f => f.state !== "done");
+  // Refurbs always sort below every ticket; among them, the one added longest ago comes first.
+  const refurbs = (state.refurbs || []).filter(f => f.state !== "done").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const ticketRows = tickets.length || refurbs.length
     ? tickets.map(t => renderTicketRow(t)).join("") + refurbs.map(renderRefurbRow).join("")
     : `<div class="meter-note">None of your assigned tickets are in the queue right now.</div>`;
@@ -1957,7 +1975,8 @@ function renderDay() {
   `;
 }
 function tableHead(lastLabel) {
-  return `<div class="trow thead"><div>Ticket</div><div>${lastLabel === "Credit" ? "" : "Due"}</div><div>Status</div><div>Type · Model · Repair</div><div class="h-book">📖 Book</div><div class="h-actual">⏱ Actual</div><div></div><div style="text-align:right">${lastLabel || ""}</div></div>`;
+  const done = lastLabel === "Credit";   // completed list: Model + Repair can still be picked there
+  return `<div class="trow thead"><div>Ticket</div><div>${done ? "" : "Due"}</div><div>Status</div><div class="th-device"><span>Type</span>${done ? "<span>Model</span><span>Repair</span>" : ""}</div><div class="h-book">📖 Book</div><div class="h-actual"><span>⏱ Actual</span></div><div></div><div style="text-align:right">${lastLabel || ""}</div></div>`;
 }
 // ⏱ Actual time for the logged-in tech — click the number to type it in (sets the total, doesn't add).
 function renderActualCell(t, controls) {
@@ -2548,7 +2567,7 @@ function renderDoneGroup(groupKey, label, color, tickets) {
         <span class="queue-group-count">${tickets.length}</span><span class="due-badges"></span>
       </button>
       ${collapsed ? "" : `<div class="queue-group-body done-body">
-        ${tableHead("Credit").replace('<div class="h-actual">⏱ Actual</div>', '<div></div>')}
+        ${tableHead("Credit").replace('<div class="h-actual"><span>⏱ Actual</span></div>', '<div></div>')}
         ${tickets.map(t => renderCompletedRow(t, null)).join("")}
       </div>`}
     </div>`;
@@ -2637,7 +2656,7 @@ function toggleStat(pid, kind) {
 }
 function statTicketInfo(id) {
   const t = state.tickets.find(x => x.id === id);
-  if (t) return { num: t.num, subject: t.subject, status: t.status, isRefurb: !!t.isRefurb };
+  if (t) return { num: t.num, subject: t.subject, customer: t.customer || "", status: t.status, isRefurb: !!t.isRefurb };
   const x = (state.statTickets || {})[id];
   return x ? { ...x, isRefurb: id < 0 } : { num: null, subject: id < 0 ? "Refurb" : `Ticket ${id}`, status: "", isRefurb: id < 0 };
 }
@@ -2651,7 +2670,7 @@ function renderStatDetail(pid, kind) {
     const tags = [has("resolved", id) && (info.isRefurb ? "🔧 Refurb done" : "✅ Resolved"), has("diagnosed", id) && "🩺 Diagnosed",
       has("pushed", id) && !has("resolved", id) && !has("diagnosed", id) && "📤 Pushed", noted(id) && "📝 Note",
       shared(id) && `🤝 ${shared(id)}% credit`].filter(Boolean);
-    const name = info.isRefurb ? `🔧 ${esc(info.subject)}` : `#${esc(info.num ?? id)} · ${esc(info.subject)}`;
+    const name = info.isRefurb ? `🔧 ${esc(info.subject)}` : `<b>#${esc(info.num ?? id)}</b> · ${info.customer ? `${esc(info.customer)} · ` : ""}${esc(info.subject)}`;
     const link = info.isRefurb ? `<span class="stat-ticket">${name}</span>` : `<a class="stat-ticket" href="${esc(rsTicketUrl(id))}" target="_blank" rel="noopener">${name} <span class="rs-link-icon">↗</span></a>`;
     return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}</span></div>`;
   }).join("");
@@ -2781,7 +2800,12 @@ function renderAdminUsers() {
     ${selected != null && !state.rsUsers.some(u => String(u.id) === String(selected)) ? `<option value="${esc(selected)}" selected>RS user #${esc(selected)}</option>` : ""}`;
   const peopleRows = Object.values(PEOPLE).map(p => `
     <tr style="${p.active ? "" : "opacity:.5"}">
-      <td><div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${p.admin ? ' <span class="pin-state">(admin)</span>' : ""}</div></td>
+      <td>${state.renameOpen === p.id
+        ? `<div class="person-cell"><input id="rename-${esc(p.id)}" data-draft="1" class="admin-input" style="width:170px" value="${esc(state.renameDraft)}" oninput="state.renameDraft = this.value"
+             onkeydown="if (event.key === 'Enter') saveRename(${jsArg(p.id)}); else if (event.key === 'Escape') { state.renameOpen = null; render(); }">
+           <button class="btn small primary" onclick="saveRename(${jsArg(p.id)})">Save</button><button class="btn ghost small" onclick="state.renameOpen = null; render()">Cancel</button></div>`
+        : `<div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${p.admin ? ' <span class="pin-state">(admin)</span>' : ""}
+           <button class="icon-btn rename-btn" onclick="openRename(${jsArg(p.id)})" title="Change their name (keeps all their history)">✎</button></div>`}</td>
       <td>${POSITIONS.map(pos => `
         <label class="role-check">
           <input type="checkbox" ${p.positions.includes(pos) ? "checked":""} onchange="toggleRole(${jsArg(p.id)}, ${jsArg(pos)})">
@@ -2940,6 +2964,16 @@ async function savePin(personId) {
   if (!/^[0-9]{4}$/.test(pin)) { showToast("PIN must be exactly 4 digits", "error"); return; }
   const r = await mutate("/admin/pin", { personId, pin });
   if (r) { state.pinDrafts[personId] = ""; showToast(`PIN set for ${PEOPLE[personId].name}`); render(); }
+}
+function openRename(personId) {
+  state.renameOpen = personId; state.renameDraft = PEOPLE[personId].name; render();
+  const el = document.getElementById(`rename-${personId}`); if (el) { el.focus(); el.select(); }
+}
+function saveRename(personId) {
+  const name = String(state.renameDraft || "").trim().replace(/\s+/g, " ");
+  if (!name) { showToast("Type a name", "error"); return; }
+  state.renameOpen = null;
+  mutate("/admin/person", { id: personId, name }, () => { PEOPLE[personId].name = name; });
 }
 function setActive(personId, active) { mutate("/admin/person", { id: personId, active }); }
 async function deletePerson(personId) {
@@ -3502,8 +3536,10 @@ function renderRefurbDevice(f) {
       </select>`
     : `<button type="button" class="device-chip clickable type-chip" onclick="openTypeEdit(${f.id})" title="Click to change">${ISSUE_TYPE_ICONS[f.issueType] || ""} ${esc(f.issueType)}</button>`;
   if (done) return `
-    <div class="tcell-device refurb-device">
-      <span class="device-chip">${ISSUE_TYPE_ICONS[f.issueType] || ""} ${esc(f.issueType || "—")}${f.deviceRow ? ` · ${esc(f.deviceRow)}` : ""}</span>
+    <div class="tcell-device refurb-device locked" title="Completed refurbs can't be changed — Undo first">
+      <select class="device-select" disabled><option>${ISSUE_TYPE_ICONS[f.issueType] || ""} ${esc(f.issueType || "—")}</option></select>
+      <select class="device-select" disabled><option>${esc(f.deviceRow || "—")}</option></select>
+      <span></span>
       ${chips ? `<div class="refurb-chips">${chips}</div>` : ""}
     </div>`;
   return `
@@ -3552,7 +3588,7 @@ function renderRefurbRow(f) {
   return `
     <div class="trow refurb-row" data-id="${f.id}">
       ${refurbCell(f)}
-      <div></div>
+      <div class="tcell-due">${f.createdAt ? `<span class="due-pill refurb-added" title="Added to the tracker ${esc(new Date(f.createdAt).toLocaleDateString())}">Added ${new Date(f.createdAt).getMonth() + 1}/${new Date(f.createdAt).getDate()}</span>` : ""}</div>
       <span class="ticket-status status-refurb">🔧 Refurb</span>
       ${renderRefurbDevice(f)}
       <div class="tcell-book" title="Biggest repair in full + the rest as add-ons, from the Book Time Database">${f.bookedSec ? fmtHM(f.bookedSec) : "—"}</div>
