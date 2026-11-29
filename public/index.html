@@ -2133,7 +2133,7 @@ function renderCompletedRow(t, viewerId) {
     : `<span class="device-chip credit-chip" title="${diag ? "You claimed diagnosis credit today" : "You moved it out of the queue today"}">${diag ? "🩺 Diagnosed" : "📤 Pushed"}</span>`;
   return `
     <div class="trow" data-done="${t.id}">
-      ${t.isRefurb ? refurbCell(t) : ticketCell(t)}
+      ${t.isRefurb ? refurbCell(t) : ticketCell(t, true)}
       <div></div>
       ${status}
       ${t.isRefurb ? renderRefurbDevice(t) : renderDevicePicker(t)}
