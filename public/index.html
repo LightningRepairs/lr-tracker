@@ -829,6 +829,8 @@
   .ac-tag.def { background: #e3effd; color: #1f4f8a; }
   .ac-beta { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: var(--brand-gold); color: #0b1e3d; border-radius: 999px; padding: 0 6px; margin-left: 2px; }
   .ac-free { margin-top: 8px; color: var(--text-primary); line-height: 1.8; }
+  .ac-free { white-space: normal; }
+  .ac-free-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
   .ac-free kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--surface); }
   .ac-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 10px; background: #fff1d6; color: #8a5a00; margin-left: 6px; font-weight: 600; }
   .ac-num { text-align: right; } .ac-n { color: var(--text-muted); }
@@ -4171,30 +4173,79 @@ function acLoadTango() {
 function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); }
 
 /* ----- connect ----- */
-const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb). Close that program, then click Connect again.";
-// A web page can't run programs on the computer, so "adb kill-server" can't be a button — but it's one paste away.
+const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb).";
+// A web page can't run programs on the computer, so "adb kill-server" can't be a plain button. Two ways round it:
+//  • Copy fix → Win+R → paste → Enter.
+//  • ⚡ Run fix: after a one-time setup on that computer (a small .reg file that registers lr-adbkill: links),
+//    Chrome asks "Open Windows Command Processor?" and runs  taskkill /F /IM adb.exe  — nothing else; the link
+//    itself carries no command, so no web page can make it run anything different.
+// Either way, the app reconnects to the phone by itself right after (no Connect + pick again).
 const AC_FREE_CMD = "cmd /c taskkill /F /IM adb.exe";
+const AC_REG = "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\lr-adbkill]\r\n@=\"URL:LR Tracker - free the phone (closes adb)\"\r\n\"URL Protocol\"=\"\"\r\n\r\n[HKEY_CURRENT_USER\\Software\\Classes\\lr-adbkill\\shell\\open\\command]\r\n@=\"cmd.exe /c taskkill /F /IM adb.exe\"\r\n";
 function acFreeHelp() {
-  return `<div class="ac-free">Close Coolmuster or any other phone program first. Still busy? Click <button class="btn small" onclick="acCopyFree()">📋 Copy fix</button> then press <kbd>Win</kbd>+<kbd>R</kbd>, paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>) and press <kbd>Enter</kbd>. It closes every hidden copy of adb holding the phone. Then click Connect again.</div>`;
+  return `<div class="ac-free">Close that program (Coolmuster: right-click its icon by the clock → Exit too), then click <b>🔄 Reconnect</b>. Still busy?
+    <div class="ac-free-row"><button class="btn small primary" onclick="acRunFix()" title="Needs the one-time setup below on this computer">⚡ Run fix</button>
+      <span class="meter-note">Chrome asks “Open Windows Command Processor?” — tick <b>Always allow</b> and click <b>Open</b>. First time on this computer? <a href="#" onclick="event.preventDefault(); acDownloadReg()">Download the one-time setup</a>, double-click it, click <b>Yes</b>.</span></div>
+    <div class="ac-free-row"><button class="btn small" onclick="acCopyFree()">📋 Copy fix</button><span class="meter-note">No setup: press <kbd>Win</kbd>+<kbd>R</kbd>, paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>), press <kbd>Enter</kbd>.</span></div>
+    <div class="meter-note">Either way it closes every hidden copy of adb holding the phone, and this page reconnects by itself.</div></div>`;
 }
-async function acCopyFree() { try { await navigator.clipboard.writeText(AC_FREE_CMD); showToast("Copied — now Win+R, Ctrl+V, Enter"); } catch (e) { prompt("Copy this:", AC_FREE_CMD); } }
-async function acConnect() {
+function acArmAutoRetry() { acState().autoRetryUntil = Date.now() + 60000; }
+function acRunFix() { acArmAutoRetry(); location.href = "lr-adbkill:free"; setTimeout(acAutoRetry, 2500); setTimeout(acAutoRetry, 6000); }
+function acDownloadReg() {
+  const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([AC_REG], { type: "application/octet-stream" }));
+  el.download = "LR-free-the-phone-setup.reg"; el.click();
+}
+function acLastSerial() { try { return localStorage.getItem("lr.ac.lastSerial") || ""; } catch (e) { return ""; } }
+async function acAutoRetry() {   // after the fix: reconnect to the same phone without the picker
   const a = acState();
+  if (acDev || !(a.autoRetryUntil > Date.now()) || ["connecting", "auth", "loading"].includes(a.phase)) return;
+  await acConnect(false, true);
+}
+window.addEventListener("focus", () => { if (state.tab === "apps" && state.appOpen === "android") acAutoRetry(); });
+async function acCopyFree() { acArmAutoRetry(); try { await navigator.clipboard.writeText(AC_FREE_CMD); showToast("Copied — now Win+R, Ctrl+V, Enter. Come back here and it reconnects."); } catch (e) { prompt("Copy this:", AC_FREE_CMD); } }
+const AC_STUCK = "The phone's USB connection got stuck (this happens right after another program lets go of it). Unplug the phone, plug it back in, then click Reconnect.";
+const acSleep = ms => new Promise(r => setTimeout(r, ms));
+// Opens the phone. A failed try (busy / stuck) leaves it half-open, so always start clean, and if the
+// USB link is stuck, reset it once and try again by itself before asking for a replug.
+async function acOpenUsb(device, T) {
+  const [{ AdbDaemonTransport }, { AdbDaemonWebUsbDevice }, cred] = T;
+  const a = acState(), raw = device.raw;
+  const fresh = async () => { try { if (raw.opened) await raw.close(); } catch (e) {} };
+  const busy = e => e instanceof AdbDaemonWebUsbDevice.DeviceBusyError || /busy|claim|NetworkError|Unable to claim/i.test(`${e?.name} ${e?.message}`);
+  const stuck = e => /transfer error|transferIn|transferOut|stall|device was disconnected/i.test(`${e?.name} ${e?.message}`);
+  await fresh();
+  for (let attempt = 1; ; attempt++) {
+    a.phase = "connecting"; acRender();
+    let connection;
+    try { connection = await device.connect(); }
+    catch (e) { await fresh(); throw busy(e) ? new Error(AC_BUSY) : e; }
+    a.phase = "auth"; acRender();               // the phone asks "Allow USB debugging?"
+    try { return await AdbDaemonTransport.authenticate({ serial: device.serial, connection, credentialStore: new cred.default("LR Tracker") }); }
+    catch (e) {
+      if (stuck(e) && attempt < 2) { acLog("USB connection stuck — resetting it and trying again…"); try { await raw.reset(); } catch (x) {} await fresh(); await acSleep(900); continue; }
+      await fresh();
+      throw stuck(e) ? new Error(AC_STUCK) : busy(e) ? new Error(AC_BUSY) : e;
+    }
+  }
+}
+// pick = true: Chrome's "pick a device" box. false (Reconnect): the phone this browser was already allowed to use.
+async function acConnect(pick = true, quiet = false) {
+  const a = acState();
+  if (acDev || ["connecting", "auth", "loading"].includes(a.phase)) return;
   a.error = null;
   try {
-    if (window.__ANDROID_MOCK__) { acDev = window.__ANDROID_MOCK__; }
+    if (window.__ANDROID_MOCK__) { if (window.__ANDROID_MOCK__.busy) throw new Error(AC_BUSY); acDev = window.__ANDROID_MOCK__; }   // tests only
     else {
       if (!navigator.usb) throw new Error("This browser can't talk to phones over USB — use Chrome or Edge.");
-      const [{ Adb, AdbDaemonTransport }, { AdbDaemonWebUsbDeviceManager, AdbDaemonWebUsbDevice }, cred] = await acLoadTango();
+      const T = await acLoadTango();
+      const [{ Adb }, { AdbDaemonWebUsbDeviceManager }] = T;
       const M = AdbDaemonWebUsbDeviceManager.BROWSER;
-      const device = await M.requestDevice();   // Chrome's "pick a device" box
+      let device = null;
+      if (!pick) { const list = await M.getDevices(); device = list.find(d => d.serial === acLastSerial()) || list[0] || null; }
+      if (!device) { if (quiet) return; device = await M.requestDevice(); }
       if (!device) return;
-      a.phase = "connecting"; acRender();
-      let connection;
-      try { connection = await device.connect(); }
-      catch (e) { throw (e instanceof AdbDaemonWebUsbDevice.DeviceBusyError || /busy|claim|NetworkError/i.test(e.name + " " + e.message)) ? new Error(AC_BUSY) : e; }
-      a.phase = "auth"; acRender();               // the phone asks "Allow USB debugging?"
-      const transport = await AdbDaemonTransport.authenticate({ serial: device.serial, connection, credentialStore: new cred.default("LR Tracker") });
+      try { localStorage.setItem("lr.ac.lastSerial", device.serial); } catch (e) {}
+      const transport = await acOpenUsb(device, T);
       const adb = new Adb(transport);
       acDev = { serial: device.serial,
         shell: cmd => adb.subprocess.noneProtocol.spawnWaitText(cmd),
@@ -4203,6 +4254,7 @@ async function acConnect() {
       const mine = acDev;
       adb.disconnected.then(() => { if (acDev === mine) { acDev = null; const s = acState(); s.phase = "idle"; s.device = null; s.apps = []; s.sel.clear(); acLog("Phone disconnected.", "bad"); } });
     }
+    acState().autoRetryUntil = 0;
     a.phase = "loading"; acRender();
     const gp = async k => (await acDev.shell(`getprop ${k}`)).trim();
     const model = await gp("ro.product.model");
@@ -4468,10 +4520,11 @@ function renderAndroidCleaner() {
         <h2>🧹 Android Cleaner</h2>
         ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="acDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
-          : `<button class="btn primary" onclick="acConnect()" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>`}
+          : `<button class="btn primary" onclick="acConnect(true)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>
+             ${acLastSerial() || a.phase === "error" ? `<button class="btn" onclick="acConnect(false)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""} title="Connect to the same phone again — no picking">🔄 Reconnect</button>` : ""}`}
         ${status ? `<span class="ac-status">${status}</span>` : ""}
       </div>
-      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === AC_BUSY ? acFreeHelp() : ""}</div>` : ""}
+      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === AC_BUSY || a.error === AC_STUCK ? acFreeHelp() : ""}</div>` : ""}
       ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the phone in with <b>USB debugging</b> on (Settings → Developer options), then click <b>Connect phone</b> and pick it in the box Chrome shows. <a href="#" onclick="event.preventDefault(); acState().showFree = !acState().showFree; render()">Phone busy?</a></div>${acState().showFree ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${acFreeHelp()}</div>` : ""}` : ""}
       ${ticket}
       ${dev ? `<div class="ac-bar">
