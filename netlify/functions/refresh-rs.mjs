@@ -7,6 +7,8 @@ import { getMoney, getNotesToday } from "../../lib/rs.mjs";
 import { syncInvoiceSnaps } from "../../lib/reports.mjs";
 import { syncCardSales, valorConfigured } from "../../lib/valor.mjs";
 import { runScheduledCardReport } from "../../lib/ccauto.mjs";
+import { getSchedule } from "../../lib/schedule-api.mjs";
+import { db } from "../../lib/db.mjs";
 
 export default async () => {
   const r = await syncFromRs({ force: true });
@@ -24,6 +26,15 @@ export default async () => {
   }
   try { const a = await runScheduledCardReport(); if (a) cards += ` · auto CC report ${a}`; }
   catch (e) { cards += ` · auto CC report error: ${e.message}`; }
+  // 📅 Keep the Google Calendar copies warm (every other minute), so the Schedule tab opens instantly.
+  if (new Date().getMinutes() % 2 === 0) {
+    try {
+      const s = await getSchedule({ id: "__job", is_admin: true }, { force: true });
+      const bad = s.admin.status.filter(x => !x.ok);
+      if (s.admin.status.length) cards += ` · calendars: ${s.admin.status.length - bad.length}/${s.admin.status.length} ok${bad.length ? ` (${bad.map(b => `${b.pid || "call off"}: ${b.error}`).join("; ")})` : ""}`;
+      await db()`delete from rs_cache where key like 'ical:%' and fetched_at < now() - interval '1 day'`;
+    } catch (e) { cards += ` · calendars failed: ${e.message}`; }
+  }
   console.log(`refresh-rs: ${r.list.length} tickets in ${r.fetchMs ?? "?"}ms${timers}${money}${cards}${r.rsError ? ` — ${r.rsError}` : ""}`);
   return new Response("ok");
 };

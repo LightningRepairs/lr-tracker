@@ -691,6 +691,92 @@
   .refurb-label-entry .refurb-input { width: 110px; }
   .rename-btn { width: 24px; height: 24px; font-size: 12px; margin-left: 6px; opacity: .6; }
   .rename-btn:hover { opacity: 1; }
+  /* ---------- 📅 Schedule ---------- */
+  .sc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .sc-top h2 { margin: 0; }
+  .sc-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn.sc-calloff { background: #fde8e8; border-color: var(--critical); color: var(--critical); }
+  .sc-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .sc-title { font-size: 18px; font-weight: 800; min-width: 190px; }
+  .sc-arrow { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid var(--border); background: var(--surface); color: var(--text-primary); font-weight: 800; font-size: 15px; }
+  .sc-arrow:disabled { opacity: .35; cursor: not-allowed; }
+  .sc-seg { display: inline-flex; border: 1.5px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .sc-seg button { border: none; background: var(--surface); color: var(--text-primary); padding: 5px 14px; font-weight: 700; font-size: 12.5px; }
+  .sc-seg button.on { background: var(--brand-navy); color: #fff; }
+  .sc-months { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .sc-mbtn { border: 1.5px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 4px 11px; font-weight: 700; font-size: 12px; }
+  .sc-mbtn.on { background: var(--brand-gold); color: #0b1e3d; }
+  .sc-mbtn small { font-weight: 500; color: var(--text-muted); margin-left: 4px; }
+  .sc-mbtn:disabled { opacity: .6; cursor: not-allowed; border-style: dashed; }
+  .sc-people { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--grid); border-radius: 10px; }
+  .sc-pchip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px 3px 3px; border: 1.5px solid var(--border); background: var(--surface); color: var(--text-primary); font-weight: 600; font-size: 12.5px; }
+  .sc-pchip .avatar { width: 22px; height: 22px; font-size: 9px; }
+  .sc-pchip.off { opacity: .45; border-style: dashed; background: transparent; }
+  .sc-pchip.off .avatar { background: #9aa8c0 !important; }
+  .sc-quick { margin-left: auto; display: flex; gap: 2px; }
+  .sc-grid, .sc-wgrid { display: grid; grid-template-columns: 54px repeat(6, minmax(0, 1fr)); border: 1.5px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .sc-gh, .sc-whead { background: var(--brand-navy); color: #fff; font-weight: 700; font-size: 12px; text-align: center; padding: 6px 0; }
+  .sc-whead span { display: block; font-size: 18px; }
+  .sc-whead.today { background: var(--brand-gold); color: #0b1e3d; }
+  .sc-wk { border: none; border-top: 1px solid var(--grid); background: var(--surface-2); font-size: 10.5px; font-weight: 700; color: var(--text-muted); padding-top: 8px; display: flex; justify-content: center; align-items: flex-start; font-family: inherit; }
+  .sc-wk:hover { color: var(--text-primary); text-decoration: underline; }
+  .sc-day { border-top: 1px solid var(--grid); border-left: 1px solid var(--grid); min-height: 104px; padding: 5px 6px 8px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .sc-day.other { background: color-mix(in srgb, var(--grid) 22%, var(--surface)); }
+  .sc-day.past { opacity: .6; }
+  .sc-day.today { box-shadow: inset 0 0 0 3px var(--brand-gold); }
+  .sc-dnum { font-size: 12px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
+  .sc-mo { font-weight: 600; color: var(--text-muted); font-size: 10.5px; }
+  .sc-today { background: var(--brand-gold); color: #0b1e3d; border-radius: 999px; font-size: 9.5px; padding: 0 6px; }
+  .sc-chip { display: flex; align-items: center; gap: 5px; font-size: 11.5px; border-radius: 6px; padding: 2px 6px; background: var(--surface); border: 1px solid var(--grid); white-space: nowrap; overflow: hidden; min-width: 0; }
+  .sc-n { overflow: hidden; text-overflow: ellipsis; }
+  .sc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .sc-t { color: var(--text-muted); margin-left: auto; font-variant-numeric: tabular-nums; font-size: 10.5px; flex: none; }
+  .sc-chip.me { border-color: var(--text-secondary); }
+  .sc-chip.offsite, .sc-block.offsite { border-style: dashed; background: color-mix(in srgb, #7a5af8 9%, var(--surface)); }
+  .sc-chip.co, .sc-block.co { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border-color: var(--critical); color: var(--critical); }
+  .sc-chip.pto, .sc-block.pto { background: color-mix(in srgb, var(--good) 12%, var(--surface)); border-color: var(--good); color: var(--good-text, #006300); }
+  .sc-chip.co .sc-n, .sc-chip.pto .sc-n, .sc-block.co b, .sc-block.pto b { text-decoration: line-through; }
+  .sc-tag { font-size: 9.5px; font-weight: 800; color: #fff; border-radius: 999px; padding: 0 5px; margin-left: auto; flex: none; }
+  .sc-tag.co { background: var(--critical); }
+  .sc-tag.pto { background: var(--good); }
+  .sc-hours { position: relative; border-top: 1px solid var(--grid); }
+  .sc-hours div { position: absolute; right: 6px; font-size: 10.5px; color: var(--text-muted); transform: translateY(-6px); }
+  .sc-allday-l { font-size: 10px; color: var(--text-muted); text-align: right; padding: 4px 6px; border-top: 1px solid var(--grid); }
+  .sc-allday { border-top: 1px solid var(--grid); border-left: 1px solid var(--grid); padding: 3px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .sc-wcol { position: relative; border-top: 1px solid var(--grid); border-left: 1px solid var(--grid); }
+  .sc-wcol.today { background: color-mix(in srgb, var(--brand-gold) 10%, var(--surface)); }
+  .sc-line { position: absolute; left: 0; right: 0; border-top: 1px dashed color-mix(in srgb, var(--grid) 70%, transparent); }
+  .sc-block { position: absolute; border-radius: 7px; border: 2px solid; padding: 3px 5px; font-size: 11.5px; overflow: hidden; background: var(--surface); color: var(--text-primary); line-height: 1.25; }
+  .sc-block b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc-block span { font-size: 10.5px; opacity: .85; white-space: nowrap; }
+  .sc-now { position: absolute; left: 0; right: 0; border-top: 2px solid var(--critical); z-index: 3; }
+  .sc-legend { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .sc-legend .sc-chip { display: inline-flex; }
+  .sc-scrim { position: fixed; inset: 0; background: rgba(11,30,61,.45); display: flex; align-items: flex-start; justify-content: center; padding: 60px 16px; z-index: 80; overflow-y: auto; }
+  .sc-modal { width: min(540px, 100%); background: var(--surface); color: var(--text-primary); border: var(--panel-border); box-shadow: var(--panel-shadow); border-radius: 12px; padding: 18px 20px; }
+  .sc-modal h3 { margin: 0 0 4px; font-size: 17px; }
+  .sc-field { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-size: 12.5px; font-weight: 700; }
+  .sc-field input, .sc-field select, .sc-field textarea { font: inherit; font-size: 14px; font-weight: 400; padding: 7px 9px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
+  .sc-times { display: flex; gap: 6px; } .sc-times input { flex: 1; min-width: 0; }
+  .sc-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sc-mfoot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .sc-mine { margin-top: 18px; border-top: 1.5px solid var(--grid); padding-top: 10px; }
+  .sc-mine h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+  .sc-item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--grid); font-size: 13px; }
+  .sc-item:first-of-type { border-top: none; }
+  .sc-status { font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 1px 8px; border: 1.5px solid; }
+  .sc-status.pending { color: #8a6100; background: #fff2a8; border-color: #d4a514; }
+  .sc-status.approved { color: #006300; background: #e6f7e6; border-color: var(--good); }
+  .sc-status.denied, .sc-status.cancelled { color: var(--critical); background: #fde8e8; border-color: var(--critical); }
+  .cal-cell { display: flex; flex-direction: column; gap: 4px; min-width: 300px; }
+  .cal-input { display: flex; gap: 6px; } .cal-input input { flex: 1; min-width: 0; }
+  .sc-h3 { font-size: 13.5px; margin: 18px 0 4px; }
+  .robot-form { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-width: 620px; }
+  .robot-form textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+  @media (max-width: 760px) {
+    .sc-grid, .sc-wgrid { grid-template-columns: 34px repeat(6, minmax(0, 1fr)); font-size: 10px; }
+    .sc-t { display: none; } .sc-months { margin-left: 0; } .sc-row2 { grid-template-columns: 1fr; }
+  }
   .queue-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 10px; }
   .queue-head h2 { margin: 0; }
   @media (max-width: 760px) { .queue-head { grid-template-columns: 1fr; justify-items: start; } }
@@ -1299,6 +1385,7 @@ setInterval(() => {
   if (state.screen !== "app" || document.hidden) return;
   loadState().catch(e => console.warn(e));
   if (state.tab === "reports") loadReportLive();
+  if (state.tab === "schedule" && Date.now() - (state.schedLoadedAt || 0) > 60000) loadSchedule();
 }, POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.screen === "app") loadState().catch(() => {});
@@ -1436,7 +1523,8 @@ function applyRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "cards") { parts.splice(0, 1, "apps", "cards"); }   // old link → LR Apps › card report
   let tab = parts[0] || "day";
-  if (!["day", "team", "apps", "settings", "reports", "admin"].includes(tab)) tab = "day";
+  if (!["day", "team", "schedule", "apps", "settings", "reports", "admin"].includes(tab)) tab = "day";
+  if (tab === "schedule") setTimeout(() => loadSchedule(), 0);
   const app = tab === "apps" && parts[1] ? LR_APPS.find(a => a.key === parts[1]) : null;
   state.appOpen = app && app.can() ? app.key : null;
   if (state.appOpen) setTimeout(app.open, 0);
@@ -1449,6 +1537,7 @@ function applyRoute() {
   state.positionMenuOpen = false;
   if (state.adminSection === "rs" && !state.rsCheck && !state.rsCheckLoading) setTimeout(runRsCheck, 0);
   if (state.adminSection === "rs") setTimeout(loadKeysInfo, 0);
+  if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
 function navigate() {
@@ -1473,6 +1562,7 @@ function renderApp() {
       <div class="tabs">
         <button class="tab ${state.tab==='day'?'active':''}" onclick="setTab('day')">My Day</button>
         <button class="tab ${state.tab==='team'?'active':''}" onclick="setTab('team')">Team</button>
+        <button class="tab ${state.tab==='schedule'?'active':''}" onclick="setTab('schedule')">📅 Schedule</button>
         <button class="tab ${state.tab==='apps'?'active':''}" onclick="setTab('apps')">LR Apps</button>
         <button class="tab ${state.tab==='settings'?'active':''}" onclick="setTab('settings')">Settings</button>
         ${isAdmin ? `<button class="tab ${state.tab==='reports'?'active':''}" onclick="setTab('reports')">Reports</button>` : ""}
@@ -1503,7 +1593,7 @@ function renderApp() {
     </div>
     <main class="content">
       ${state.rsError ? `<div class="rs-warning"><b>Can't reach RepairShopr right now</b> — showing what the app already knows. ${state.currentUser.admin ? `<br><span style="opacity:.8">${esc(state.rsError)}</span>` : ""}</div>` : ""}
-      ${state.tab === 'day' ? renderDay() : state.tab === 'team' ? renderTeam() : state.tab === 'admin' ? renderAdmin() : state.tab === 'reports' ? renderReports() : state.tab === 'apps' ? renderApps() : renderSettings()}
+      ${state.tab === 'day' ? renderDay() : state.tab === 'team' ? renderTeam() : state.tab === 'schedule' ? renderSchedule() : state.tab === 'admin' ? renderAdmin() : state.tab === 'reports' ? renderReports() : state.tab === 'apps' ? renderApps() : renderSettings()}
     </main>
   `;
 }
@@ -2772,6 +2862,7 @@ function assignToMe(ticketId) {
 /* ---------- Admin console ---------- */
 const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
+  { key: "schedule", icon: "📅", label: "Schedule",               desc: "Google Calendar links, call-offs & PTO" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
@@ -2780,6 +2871,7 @@ const ADMIN_MENU = [
 function renderAdmin() {
   if (!state.adminSection) return renderAdminMenu();
   if (state.adminSection === "users") return renderAdminUsers();
+  if (state.adminSection === "schedule") return renderAdminSchedule();
   if (state.adminSection === "goals") return renderAdminGoals();
   if (state.adminSection === "auto") return renderAdminAuto();
   if (state.adminSection === "rs") return renderAdminRs();
@@ -3613,6 +3705,358 @@ function renderRefurbRow(f) {
     </div>`;
 }
 
+/* ---------- 📅 Schedule: shifts from everyone's Google Calendar (read-only links), call-offs + PTO ----------
+   Months are Mon–Sun weeks; a week belongs to the month its Monday is in. You see 3 months: the newest
+   finalized one and the two before it (next month finalizes on the 16th). The server only sends those. */
+const SCHED_H0 = 8, SCHED_H1 = 21, SCHED_PX = 40;
+const SCHED_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const sAdd = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const sDow = d => new Date(d + "T12:00:00Z").getUTCDay();
+const sMonday = d => { let x = d; while (sDow(x) !== 1) x = sAdd(x, -1); return x; };
+const sMD = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+const sMonShort = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+function fmtHour(h) { if (h == null) return ""; const hh = Math.floor(h), m = Math.round((h - hh) * 60); return `${((hh + 11) % 12) + 1}${m ? ":" + String(m).padStart(2, "0") : ""}${hh >= 12 && hh < 24 ? "p" : "a"}`; }
+function fmtClockTime(t) { if (!t) return ""; const [h, m] = t.split(":").map(Number); return fmtHour(h + m / 60); }
+let schedLoading = null;
+async function loadSchedule(force) {
+  if (schedLoading && !force) return schedLoading;
+  schedLoading = (async () => {
+    try { state.sched = await api(force ? "/schedule?refresh=1" : "/schedule"); state.schedError = null; state.schedLoadedAt = Date.now(); }
+    catch (e) { state.schedError = e.message; }
+    finally { schedLoading = null; }
+    if (state.tab === "schedule" || (state.tab === "admin" && state.adminSection === "schedule")) { if (safeToRerender()) render(); else pendingRender = true; }
+  })();
+  return schedLoading;
+}
+function schedHidden() {
+  if (!state.schedHidden) { state.schedHidden = new Set(); try { JSON.parse(localStorage.getItem("lr.schedHidden") || "[]").forEach(x => state.schedHidden.add(x)); } catch (e) {} }
+  return state.schedHidden;
+}
+function saveSchedHidden() { try { localStorage.setItem("lr.schedHidden", JSON.stringify([...schedHidden()])); } catch (e) {} }
+function schedToggle(pid) { const h = schedHidden(); h.has(pid) ? h.delete(pid) : h.add(pid); saveSchedHidden(); render(); }
+function schedSetAll(on) { const h = schedHidden(); h.clear(); if (!on) state.sched.people.forEach(p => h.add(p)); saveSchedHidden(); render(); }
+function schedOnlyMe() { const h = schedHidden(); h.clear(); state.sched.people.forEach(p => { if (p !== state.me) h.add(p); }); saveSchedHidden(); render(); }
+function schedMonths() { return (state.sched && state.sched.window.months) || []; }
+function schedShownMonth() {
+  const ms = schedMonths(), w = state.sched.window;
+  let m = ms.find(x => x.start === state.schedMonth);
+  if (!m) { m = ms.find(x => x.start === w.current) || ms[ms.length - 1]; state.schedMonth = m.start; }
+  return m;
+}
+function schedWeekStart() {
+  const w = state.sched.window, first = w.from, last = sAdd(w.to, -6);
+  if (!state.schedWeek || state.schedWeek < first || state.schedWeek > last) { const m = sMonday(w.today); state.schedWeek = m < first ? first : m > last ? last : m; }
+  return state.schedWeek;
+}
+function setSchedView(v) {
+  if (v === "week" && state.schedView !== "week") {   // open the week of today if it's in the month you're looking at, else that month's first week
+    const m = schedShownMonth(), t = sMonday(state.sched.window.today);
+    state.schedWeek = t >= m.start && t <= m.end ? t : m.start;
+  }
+  if (v === "month" && state.schedWeek) { const m = schedMonths().find(x => state.schedWeek >= x.start && state.schedWeek <= x.end); if (m) state.schedMonth = m.start; }
+  state.schedView = v; render();
+}
+function schedStep(d) {
+  if (state.schedView === "week") { state.schedWeek = sAdd(schedWeekStart(), 7 * d); }
+  else { const ms = schedMonths(), i = ms.findIndex(x => x.start === schedShownMonth().start); state.schedMonth = ms[Math.max(0, Math.min(ms.length - 1, i + d))].start; }
+  render();
+}
+function schedToday() { const t = state.sched.window.today; state.schedMonth = (schedMonths().find(m => t >= m.start && t <= m.end) || {}).start; state.schedWeek = sMonday(t); render(); }
+function schedOpenWeek(mon) { state.schedView = "week"; state.schedWeek = mon; render(); }
+function schedPick(start) { state.schedView = "month"; state.schedMonth = start; render(); }
+const schedCalledOff = (pid, day) => (state.sched.callOffs || []).some(c => c.pid === pid && c.day === day);
+const schedPto = (pid, day) => (state.sched.pto || []).find(p => p.pid === pid && day >= p.from && day <= p.to) || null;
+function schedPtoCovers(p, s) {   // part-day PTO only covers the shift if the times overlap
+  if (!p) return false; if (!p.partial || s.allDay) return true;
+  const [a, b] = [p.fromTime, p.toTime].map(t => { const [h, m] = t.split(":").map(Number); return h + m / 60; });
+  return a < s.to && b > s.from;
+}
+function schedItems(day) {
+  const hidden = schedHidden();
+  return (state.sched.shifts || []).filter(s => s.day === day && !hidden.has(s.pid))
+    .sort((a, b) => (a.allDay ? -1 : a.from) - (b.allDay ? -1 : b.from) || (PEOPLE[a.pid]?.name || "").localeCompare(PEOPLE[b.pid]?.name || ""));
+}
+function schedChip(s) {
+  const p = PEOPLE[s.pid] || { name: s.pid, color: "#888" }, co = schedCalledOff(s.pid, s.day), pt = schedPto(s.pid, s.day), pto = !co && schedPtoCovers(pt, s);
+  const time = s.allDay ? "All day" : `${fmtHour(s.from)}–${fmtHour(s.to)}`;
+  const tail = co ? `<span class="sc-tag co">OFF</span>` : pto ? `<span class="sc-tag pto">PTO</span>` : `<span class="sc-t">${time}</span>`;
+  const tip = `${p.name} · ${time}${s.kind === "offsite" ? " · off-site / meeting" : ""}${co ? " · called off" : pto ? ` · PTO${pt.partial ? ` ${fmtClockTime(pt.fromTime)}–${fmtClockTime(pt.toTime)}` : ""}` : ""}`;
+  return `<div class="sc-chip ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""} ${s.pid === state.me ? "me" : ""}" title="${esc(tip)}"><span class="sc-dot" style="background:${esc(p.color)}"></span><span class="sc-n">${s.kind === "offsite" ? "Off-site" : esc(firstName(s.pid))}</span>${tail}</div>`;
+}
+function renderSchedMonth(m) {
+  const w = state.sched.window, weeks = Math.round((Date.parse(m.end) - Date.parse(m.start)) / 86400000 + 1) / 7;
+  let html = `<div class="sc-grid"><div class="sc-gh">Week</div>${SCHED_DOW.slice(1).map(d => `<div class="sc-gh">${d}</div>`).join("")}`;
+  for (let k = 0; k < weeks; k++) {
+    const mon = sAdd(m.start, k * 7);
+    html += `<button type="button" class="sc-wk" onclick="schedOpenWeek('${mon}')" title="Open this week">${esc(sMonShort(mon)).replace(" ", "<br>")}</button>`;
+    for (let i = 0; i < 6; i++) {
+      const day = sAdd(mon, i), other = +day.slice(5, 7) - 1 !== m.m;
+      const items = schedItems(day);
+      html += `<div class="sc-day ${other ? "other" : ""} ${day < w.today ? "past" : ""} ${day === w.today ? "today" : ""}">
+        <div class="sc-dnum"><span>${+day.slice(8)}${other || day.slice(8) === "01" ? ` <span class="sc-mo">${esc(sMonShort(day).split(" ")[0])}</span>` : ""}</span>${day === w.today ? `<span class="sc-today">TODAY</span>` : ""}</div>
+        ${items.map(schedChip).join("") || `<span class="meter-note">—</span>`}</div>`;
+    }
+  }
+  return html + `</div>`;
+}
+function renderSchedWeek(mon) {
+  const w = state.sched.window;
+  const all = []; for (let i = 0; i < 6; i++) all.push(...schedItems(sAdd(mon, i)).filter(s => !s.allDay));
+  const h0 = Math.min(SCHED_H0, ...all.map(s => Math.floor(s.from))), h1 = Math.max(SCHED_H1, ...all.map(s => Math.ceil(s.to)));
+  const hgt = (h1 - h0) * SCHED_PX;
+  let html = `<div class="sc-wgrid"><div class="sc-whead"></div>`;
+  for (let i = 0; i < 6; i++) { const d = sAdd(mon, i); html += `<div class="sc-whead ${d === w.today ? "today" : ""}">${SCHED_DOW[i + 1]}<span>${+d.slice(8)}</span></div>`; }
+  // all-day row (only if anything is all-day this week)
+  const allDays = [0, 1, 2, 3, 4, 5].map(i => schedItems(sAdd(mon, i)).filter(s => s.allDay));
+  if (allDays.some(x => x.length)) html += `<div class="sc-allday-l">all day</div>` + allDays.map(list => `<div class="sc-allday">${list.map(schedChip).join("")}</div>`).join("");
+  html += `<div class="sc-hours" style="height:${hgt}px">${Array.from({ length: h1 - h0 }, (_, k) => k ? `<div style="top:${k * SCHED_PX}px">${fmtHour(h0 + k)}</div>` : "").join("")}</div>`;
+  const now = new Date(nowMs()), nowH = now.getHours() + now.getMinutes() / 60;
+  for (let i = 0; i < 6; i++) {
+    const d = sAdd(mon, i), items = schedItems(d).filter(s => !s.allDay).sort((a, b) => a.from - b.from || b.to - a.to);
+    const lanes = []; for (const s of items) { let L = lanes.findIndex(end => end <= s.from); if (L < 0) { L = lanes.length; lanes.push(0); } lanes[L] = s.to; s._lane = L; }
+    const n = Math.max(1, lanes.length);
+    html += `<div class="sc-wcol ${d === w.today ? "today" : ""}" style="height:${hgt}px">${Array.from({ length: h1 - h0 }, (_, k) => `<div class="sc-line" style="top:${k * SCHED_PX}px"></div>`).join("")}`;
+    for (const s of items) {
+      const p = PEOPLE[s.pid] || { name: s.pid, color: "#888" }, co = schedCalledOff(s.pid, d), pt = schedPto(s.pid, d), pto = !co && schedPtoCovers(pt, s);
+      html += `<div class="sc-block ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""}" title="${esc(`${p.name} · ${fmtHour(s.from)}–${fmtHour(s.to)}${s.kind === "offsite" ? " · off-site / meeting" : ""}${co ? " · called off" : pto ? " · PTO" : ""}`)}"
+        style="top:${(s.from - h0) * SCHED_PX + 1}px;height:${Math.max(18, (s.to - s.from) * SCHED_PX - 3)}px;left:calc(${(100 / n) * s._lane}% + 2px);width:calc(${100 / n}% - 4px);${co || pto ? "" : `border-color:${esc(p.color)}`}">
+        <b>${s.kind === "offsite" ? "Off-site" : esc(firstName(s.pid))}</b><span>${co ? "Called off" : pto ? "PTO" : `${fmtHour(s.from)}–${fmtHour(s.to)}`}</span></div>`;
+    }
+    if (d === w.today && nowH >= h0 && nowH <= h1) html += `<div class="sc-now" style="top:${(nowH - h0) * SCHED_PX}px"></div>`;
+    html += `</div>`;
+  }
+  return html + `</div>`;
+}
+function renderSchedule() {
+  const sc = state.sched;
+  if (!sc) return `<div class="panel"><h2>📅 Schedule</h2><div class="meter-note">${state.schedError ? `<span class="bad-text">${esc(state.schedError)}</span>` : "Loading…"}</div></div>`;
+  const w = sc.window, months = w.months, view = state.schedView === "week" ? "week" : "month";
+  const m = schedShownMonth(), wk = schedWeekStart();
+  const curIdx = months.findIndex(x => x.start === w.current);
+  const rel = i => i === curIdx ? "this month" : i === curIdx - 1 ? "last month" : i === curIdx + 1 ? "next month" : i < curIdx ? `${curIdx - i} months ago` : "";
+  const pending = sc.admin ? sc.admin.ptoRequests.filter(r => r.status === "pending").length : 0;
+  const prevOff = view === "week" ? wk <= w.from : m.start === months[0].start;
+  const nextOff = view === "week" ? wk >= sAdd(w.to, -6) : m.start === months[months.length - 1].start;
+  const hidden = schedHidden();
+  const people = sc.people.filter(pid => PEOPLE[pid]).sort((a, b) => (b === state.me) - (a === state.me) || PEOPLE[a].name.localeCompare(PEOPLE[b].name));
+  const body = !sc.people.length
+    ? `<div class="meter-note" style="padding:20px 4px">No calendars are linked yet.${state.currentUser.admin ? ` Add everyone's Google Calendar link in <a href="#/admin/schedule">Admin Console → Schedule</a>.` : " Samuel is setting this up."}</div>`
+    : view === "week" ? renderSchedWeek(wk) : renderSchedMonth(m);
+  return `
+    <div class="panel sched-panel">
+      <div class="sc-top">
+        <h2>📅 Schedule</h2>
+        <div class="sc-actions">
+          ${sc.admin ? `<button class="btn small ${pending ? "primary" : ""}" onclick="openPtoReview()">🗂 PTO requests${pending ? ` (${pending})` : ""}</button>` : ""}
+          <button class="btn sc-calloff" onclick="openSchedModal('co')">🚫 Call off</button>
+          <button class="btn primary" onclick="openSchedModal('pto')">🌴 Submit PTO Request</button>
+        </div>
+      </div>
+      <div class="sc-nav">
+        <button class="btn small" onclick="schedToday()">Today</button>
+        <button class="sc-arrow" onclick="schedStep(-1)" ${prevOff ? "disabled" : ""} aria-label="Previous">‹</button>
+        <button class="sc-arrow" onclick="schedStep(1)" ${nextOff ? "disabled" : ""} aria-label="Next">›</button>
+        <span class="sc-title">${view === "week" ? `${esc(sMonShort(wk))} – ${esc(sMonShort(sAdd(wk, 5)))}` : `${esc(m.name)} ${m.y}`}</span>
+        <div class="sc-seg"><button class="${view === "week" ? "on" : ""}" onclick="setSchedView('week')">Week</button><button class="${view === "month" ? "on" : ""}" onclick="setSchedView('month')">Month</button></div>
+        <div class="sc-months">
+          ${months.map((x, i) => `<button class="sc-mbtn ${view === "month" && x.start === m.start ? "on" : ""}" onclick="schedPick('${x.start}')" title="${esc(sMonShort(x.start))} – ${esc(sMonShort(sAdd(x.end, -1)))}">${esc(x.name)}<small>${rel(i)}</small></button>`).join("")}
+          <button class="sc-mbtn" disabled title="The schedule for ${esc(w.locked.name)} is finalized on the 16th">🔒 ${esc(w.locked.name)}<small>Finalizes ${esc(sMonShort(w.locked.finalizes))}</small></button>
+        </div>
+      </div>
+      ${people.length ? `<div class="sc-people">
+        ${people.map(pid => { const p = PEOPLE[pid]; return `<button class="sc-pchip ${hidden.has(pid) ? "off" : ""}" onclick="schedToggle(${jsArg(pid)})" title="Click to ${hidden.has(pid) ? "show" : "hide"}"><span class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</span>${esc(firstName(pid))}${pid === state.me ? " (you)" : ""}</button>`; }).join("")}
+        <span class="sc-quick"><button class="btn small ghost" onclick="schedSetAll(true)">All</button><button class="btn small ghost" onclick="schedSetAll(false)">None</button>${people.includes(state.me) ? `<button class="btn small ghost" onclick="schedOnlyMe()">Only me</button>` : ""}</span>
+      </div>` : ""}
+      ${body}
+      <div class="sc-legend">
+        <span class="sc-chip"><span class="sc-dot" style="background:var(--s4)"></span><span class="sc-n">Shift</span><span class="sc-t">10a–6p</span></span>
+        <span class="sc-chip offsite"><span class="sc-dot" style="background:var(--brand-navy)"></span><span class="sc-n">Off-site / meeting</span></span>
+        <span class="sc-chip co"><span class="sc-dot" style="background:var(--s1)"></span><span class="sc-n">Called off</span></span>
+        <span class="sc-chip pto"><span class="sc-dot" style="background:var(--s3)"></span><span class="sc-n">PTO</span></span>
+        <span class="meter-note">Mon–Sat. A week belongs to the month its Monday is in.</span>
+      </div>
+    </div>
+    ${state.schedModal ? renderSchedModal() : ""}`;
+}
+
+/* ----- call off / PTO / (admin) PTO review ----- */
+function openSchedModal(which) {
+  const t = state.sched.window.today;
+  state.schedModal = which;
+  if (which === "co") state.coDraft = { day: sAdd(t, 1), reason: "" };
+  if (which === "pto") state.ptoDraft = { from: "", to: "", partial: false, fromTime: "09:00", toTime: "13:00", note: "" };
+  render();
+}
+function openPtoReview() { if (state.tab !== "schedule") { setTab("schedule"); } state.schedModal = "review"; loadSchedule(); render(); }
+function closeSchedModal() { state.schedModal = null; render(); }
+function schedMyShiftText(day) {
+  if (!day) return "";
+  const w = state.sched.window;
+  if (day < w.from || day > w.to) return "That day isn't on the posted schedule yet.";
+  const mine = (state.sched.shifts || []).filter(s => s.pid === state.me && s.day === day && s.kind !== "offsite");
+  return mine.length ? `You're scheduled ${mine.map(s => s.allDay ? "all day" : `${fmtHour(s.from)}–${fmtHour(s.to)}`).join(" and ")} that day.` : "You're not scheduled that day (you can still call off).";
+}
+async function submitCallOff() {
+  const d = state.coDraft;
+  if (!d.day) { showToast("Pick a day", "error"); return; }
+  try {
+    const r = await api("/schedule/calloff", { day: d.day, reason: d.reason });
+    showToast(`Called off ${shortDay(d.day)}${r.synced ? " — it's on the Call off calendar" : ""}`);
+    state.coDraft = { day: "", reason: "" };
+    await loadSchedule();
+  } catch (e) { showToast(e.message, "error"); }
+}
+async function undoCallOff(id) {
+  try { await api("/schedule/calloff-undo", { id }); showToast("Call-off removed"); await loadSchedule(); } catch (e) { showToast(e.message, "error"); }
+}
+async function submitPto() {
+  const d = state.ptoDraft;
+  if (!d.from) { showToast("Pick the first day", "error"); return; }
+  try {
+    await api("/schedule/pto", { from: d.from, to: d.partial ? d.from : (d.to || d.from), partial: d.partial, fromTime: d.fromTime, toTime: d.toTime, note: d.note });
+    showToast("PTO request sent for approval");
+    state.ptoDraft = { from: "", to: "", partial: false, fromTime: "09:00", toTime: "13:00", note: "" };
+    await loadSchedule();
+  } catch (e) { showToast(e.message, "error"); }
+}
+async function cancelPtoReq(id) { try { await api("/schedule/pto-cancel", { id }); await loadSchedule(); } catch (e) { showToast(e.message, "error"); } }
+async function decidePto(id, approve) {
+  if (!approve && !confirm("Deny this PTO request?")) return;
+  try { const r = await api("/admin/pto-decide", { id, approve }); showToast(approve ? `Approved${r.synced ? " — added to the Call off calendar" : ""}` : "Denied"); await loadSchedule(); }
+  catch (e) { showToast(e.message, "error"); }
+}
+const ptoRange = r => `${shortDay(r.from)}${r.to !== r.from ? ` – ${shortDay(r.to)}` : ""}${r.partial ? ` · ${fmtClockTime(r.fromTime)}–${fmtClockTime(r.toTime)}` : ""}`;
+const ptoStatus = s => `<span class="sc-status ${esc(s)}">${esc(s[0].toUpperCase() + s.slice(1))}</span>`;
+function renderSchedModal() {
+  const sc = state.sched, t = sc.window.today, which = state.schedModal;
+  let inner = "";
+  if (which === "co") {
+    const d = state.coDraft || { day: "", reason: "" };
+    inner = `<h3>🚫 Call off</h3>
+      <div class="meter-note">Any day, as far ahead as you need. Everyone sees you're off that day — not why.</div>
+      <label class="sc-field">Day<input id="co-day" data-draft="1" type="date" min="${esc(t)}" value="${esc(d.day)}" onchange="state.coDraft.day = this.value; render()"><span class="meter-note">${esc(schedMyShiftText(d.day))}</span></label>
+      <label class="sc-field">Reason <span class="meter-note">(optional — only you and admins see it)</span><input id="co-reason" data-draft="1" type="text" maxlength="200" placeholder="Sick, car trouble…" value="${esc(d.reason)}" oninput="state.coDraft.reason = this.value"></label>
+      <div class="sc-mfoot"><button class="btn" onclick="closeSchedModal()">Close</button><button class="btn sc-calloff" onclick="submitCallOff()">Call off</button></div>
+      <div class="sc-mine"><h4>Your call-offs</h4>
+        ${sc.mine.callOffs.length ? sc.mine.callOffs.map(c => `<div class="sc-item"><b>${esc(shortDay(c.day))}</b><span class="meter-note">${esc(c.reason || "")}</span>
+          ${c.source === "app" ? `<button class="btn small ghost" style="margin-left:auto" onclick="undoCallOff(${c.id})">Undo</button>` : `<span class="meter-note" style="margin-left:auto" title="It was added straight to the Call off calendar — remove it there">from Google Calendar</span>`}</div>`).join("") : `<div class="meter-note">None coming up.</div>`}
+      </div>`;
+  } else if (which === "pto") {
+    const d = state.ptoDraft;
+    inner = `<h3>🌴 Submit PTO Request</h3>
+      <div class="meter-note">Goes to Samuel for approval. Once it's approved it shows on the schedule.</div>
+      <label class="sc-field">How much<select id="pto-kind" onchange="state.ptoDraft.partial = this.value === 'part'; render()"><option value="full" ${d.partial ? "" : "selected"}>Full day(s)</option><option value="part" ${d.partial ? "selected" : ""}>Part of a day</option></select></label>
+      <div class="sc-row2">
+        <label class="sc-field">${d.partial ? "Day" : "First day"}<input id="pto-from" data-draft="1" type="date" min="${esc(t)}" value="${esc(d.from)}" onchange="state.ptoDraft.from = this.value; if (!state.ptoDraft.to || state.ptoDraft.to < this.value) state.ptoDraft.to = this.value; render()"></label>
+        ${d.partial ? `<label class="sc-field">From – to<span class="sc-times"><input id="pto-ft" data-draft="1" type="time" value="${esc(d.fromTime)}" onchange="state.ptoDraft.fromTime = this.value"><input id="pto-tt" data-draft="1" type="time" value="${esc(d.toTime)}" onchange="state.ptoDraft.toTime = this.value"></span></label>`
+          : `<label class="sc-field">Last day<input id="pto-to" data-draft="1" type="date" min="${esc(d.from || t)}" value="${esc(d.to)}" onchange="state.ptoDraft.to = this.value"></label>`}
+      </div>
+      <label class="sc-field">Note <span class="meter-note">(optional)</span><textarea id="pto-note" data-draft="1" rows="2" maxlength="300" placeholder="Family trip, appointment…" oninput="state.ptoDraft.note = this.value">${esc(d.note)}</textarea></label>
+      <div class="sc-mfoot"><button class="btn" onclick="closeSchedModal()">Close</button><button class="btn primary" onclick="submitPto()">Submit request</button></div>
+      <div class="sc-mine"><h4>Your PTO requests</h4>
+        ${sc.mine.pto.length ? sc.mine.pto.map(r => `<div class="sc-item"><b>${esc(ptoRange(r))}</b><span class="meter-note">${esc(r.note)}</span><span style="margin-left:auto"></span>${ptoStatus(r.status)}${r.status === "pending" ? `<button class="btn small ghost" onclick="cancelPtoReq(${r.id})">Cancel</button>` : ""}</div>`).join("") : `<div class="meter-note">No requests yet.</div>`}
+      </div>`;
+  } else if (which === "review" && sc.admin) {
+    const list = sc.admin.ptoRequests;
+    inner = `<h3>🗂 PTO requests</h3>
+      <div class="meter-note">Approved PTO shows on the schedule${sc.admin.robot && sc.admin.robot.calendarId ? " and goes on the Call off calendar" : ""}. Decided requests stay here for 2 weeks.</div>
+      <div class="sc-mine" style="border-top:none;margin-top:6px">
+        ${list.length ? list.map(r => `<div class="sc-item"><span class="avatar" style="background:${esc(PEOPLE[r.personId]?.color || "#888")};width:22px;height:22px;font-size:9px">${esc(PEOPLE[r.personId]?.initials || "")}</span>
+          <div style="min-width:0"><b>${esc(r.name)}</b> · ${esc(ptoRange(r))}${r.note ? `<div class="meter-note">${esc(r.note)}</div>` : ""}${r.syncError ? `<div class="bad-text" style="font-size:11px">Not on Google: ${esc(r.syncError)}</div>` : ""}</div>
+          <span style="margin-left:auto"></span>
+          ${r.status === "pending" ? `<button class="btn small primary" onclick="decidePto(${r.id}, true)">Approve</button><button class="btn small" onclick="decidePto(${r.id}, false)">Deny</button>`
+            : `${ptoStatus(r.status)}${r.status === "approved" ? `<button class="btn small ghost" onclick="decidePto(${r.id}, false)" title="Take it back">Revoke</button>` : ""}`}</div>`).join("") : `<div class="meter-note">No requests.</div>`}
+      </div>
+      <div class="sc-mfoot"><button class="btn" onclick="closeSchedModal()">Close</button></div>`;
+  }
+  return `<div class="sc-scrim" onclick="if (event.target === this) closeSchedModal()"><div class="sc-modal" role="dialog">${inner}</div></div>`;
+}
+
+/* ----- Admin Console → Schedule: calendar links + the optional Google "robot" ----- */
+state.calDrafts = {};
+function calKey(pid, kind) { return `${pid || "_"}:${kind}`; }
+async function saveCalLink(pid, kind, remove) {
+  const k = calKey(pid, kind), url = remove ? null : String(state.calDrafts[k] || "").trim();
+  if (!remove && !url) { showToast("Paste the calendar's secret address first", "error"); return; }
+  state.calBusy = k; render();
+  try {
+    const r = await api("/admin/schedule-cal", { personId: pid, kind, url });
+    delete state.calDrafts[k];
+    showToast(remove ? "Calendar removed" : `Linked — ${r.test.count} event${r.test.count === 1 ? "" : "s"} found`);
+    await loadSchedule(true);
+  } catch (e) { showToast(e.message, "error"); }
+  finally { state.calBusy = null; render(); }
+}
+async function saveRobotCfg(remove) {
+  if (remove && !confirm("Remove the robot? Call-offs and PTO will stay in the app only.")) return;
+  try {
+    const r = await api("/admin/gcal-robot", remove ? { remove: true } : { json: state.robotJson || "", calendarId: state.robotCal ?? (state.sched.admin.robot?.calendarId || "") });
+    state.robotJson = ""; state.robotCheck = r.check || null;
+    showToast(remove ? "Robot removed" : r.check && r.check.ok ? "Robot works — it can write to the Call off calendar" : "Saved");
+    await loadSchedule();
+  } catch (e) { showToast(e.message, "error"); }
+}
+function calCell(pid, kind, last4v, statusRow) {
+  const k = calKey(pid, kind), busy = state.calBusy === k;
+  const st = statusRow ? (statusRow.ok ? `<span class="pin-state ok" title="Read ${statusRow.count} events">✓ ${statusRow.count} events</span>` : `<span class="bad-text" style="font-size:11.5px">⚠ ${esc(statusRow.error)}</span>`) : "";
+  return `<div class="cal-cell">
+    ${last4v ? `<div class="key-state"><span class="pin-state ok">✓ linked ••••${esc(last4v)}</span> ${st} <button class="bt-del" onclick="saveCalLink(${pid ? jsArg(pid) : "null"}, '${kind}', true)" title="Remove">✕</button></div>` : ""}
+    <div class="cal-input"><input id="cal-${esc(k.replace(/[^a-z0-9]/gi, "-"))}" data-draft="1" class="admin-input" type="password" autocomplete="off" placeholder="${last4v ? "Paste a new link to replace it" : "https://calendar.google.com/calendar/ical/…/basic.ics"}" value="${esc(state.calDrafts[k] || "")}" oninput="state.calDrafts['${k}'] = this.value">
+      <button class="btn small" onclick="saveCalLink(${pid ? jsArg(pid) : "null"}, '${kind}')" ${busy ? "disabled" : ""}>${busy ? "Checking…" : "Save"}</button></div>
+  </div>`;
+}
+function renderAdminSchedule() {
+  const sc = state.sched;
+  if (!sc || !sc.admin) return `<div class="panel">${backCrumb()}<h2>📅 Schedule</h2><div class="meter-note">${state.schedError ? esc(state.schedError) : "Loading…"}</div></div>`;
+  const a = sc.admin, stat = (pid, kind) => a.status.find(x => x.pid === pid && x.kind === kind);
+  const coStat = a.status.find(x => x.kind === "calloff");
+  return `
+    <div class="panel" style="overflow-x:auto">
+      ${backCrumb()}
+      <h2>📅 Schedule — Google Calendar links</h2>
+      <details class="labor-setting" style="margin:0 0 12px"><summary>Where do I find a calendar's secret link?</summary>
+        <ol class="meter-note" style="margin:6px 0 0 18px;line-height:1.6">
+          <li>On a computer, open <b>Google Calendar</b> → the ⚙ gear → <b>Settings</b>.</li>
+          <li>On the left under <b>Settings for my calendars</b>, click the calendar.</li>
+          <li>Scroll to <b>Integrate calendar</b> → copy <b>Secret address in iCal format</b> (ends in <code>basic.ics</code>).</li>
+          <li>Paste it here. It's stored encrypted and never shown again — only the last 4 characters.</li>
+        </ol>
+        <div class="meter-note" style="margin-top:6px">Each employee's own calendar has its own secret link — they can copy it for you the same way. Resetting the secret address in Google breaks the old link (paste the new one here).</div>
+      </details>
+      <table>
+        <thead><tr><th>Person</th><th>Shift calendar</th><th>Off-site / meetings calendar <span class="meter-note">(optional)</span></th></tr></thead>
+        <tbody>${a.calendars.map(c => { const p = PEOPLE[c.id]; return p ? `<tr>
+          <td><div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}</div></td>
+          <td>${calCell(c.id, "shift", c.shiftLast4, stat(c.id, "shift"))}</td>
+          <td>${calCell(c.id, "offsite", c.offsiteLast4, stat(c.id, "offsite"))}</td></tr>` : ""; }).join("")}</tbody>
+      </table>
+      <h3 class="sc-h3">🚫 Call off calendar</h3>
+      <div class="meter-note">Shared calendar people already use to call off. An event counts for whoever is named in its title ("Drew — sick"); a first name works as long as nobody else has it.${coStat && coStat.ok && coStat.unmatched ? ` <span class="bad-text">${coStat.unmatched === 1 ? "1 event doesn't" : `${coStat.unmatched} events don't`} name anyone in the app.</span>` : ""}</div>
+      ${calCell(null, "calloff", a.calloffLast4, coStat)}
+    </div>
+    <div class="panel">
+      <h2>🤖 Let the app write to the Call off calendar <span class="meter-note" style="display:inline">(optional)</span></h2>
+      <div class="meter-note">Without this, call-offs and PTO made in the app show in the app only. With it, they're also added to the Google Call off calendar (name only — never the reason).</div>
+      ${a.robot ? `<div class="key-state" style="margin:8px 0"><span class="pin-state ok">✓ robot saved</span> <code>${esc(a.robot.email)}</code> <button class="bt-del" onclick="saveRobotCfg(true)" title="Remove">✕</button></div>` : ""}
+      ${state.robotCheck && !state.robotCheck.ok ? `<div class="bad-text" style="margin:6px 0">${esc(state.robotCheck.error)}</div>` : ""}
+      <details class="labor-setting" ${a.robot ? "" : "open"}><summary>Set it up (about 10 minutes, one time)</summary>
+        <ol class="meter-note" style="margin:6px 0 0 18px;line-height:1.6">
+          <li>Go to <b>console.cloud.google.com</b> → create a project (any name, e.g. "LR Tracker").</li>
+          <li>Search <b>Google Calendar API</b> → <b>Enable</b>.</li>
+          <li><b>IAM &amp; Admin → Service Accounts → Create service account</b> (name it "lr-robot"; skip the optional steps).</li>
+          <li>Open it → <b>Keys → Add key → Create new key → JSON</b>. A file downloads — paste its whole contents below.</li>
+          <li>In Google Calendar → Settings for the <b>Call off</b> calendar → <b>Share with specific people</b> → add the robot's email (ends in <code>iam.gserviceaccount.com</code>) with <b>Make changes to events</b>.</li>
+          <li>Same page → <b>Integrate calendar</b> → copy the <b>Calendar ID</b> and paste it below.</li>
+        </ol>
+      </details>
+      <div class="robot-form">
+        <textarea id="robot-json" data-draft="1" class="admin-input" rows="3" placeholder='${a.robot ? "Paste a new JSON key to replace it (optional)" : "{ \"type\": \"service_account\", … }"}' oninput="state.robotJson = this.value">${esc(state.robotJson || "")}</textarea>
+        <input id="robot-cal" data-draft="1" class="admin-input" type="text" placeholder="Call off calendar ID (…@group.calendar.google.com)" value="${esc(state.robotCal ?? (a.robot?.calendarId || ""))}" oninput="state.robotCal = this.value">
+        <button class="btn small primary" style="align-self:flex-start" onclick="saveRobotCfg(false)">Save &amp; test</button>
+      </div>
+    </div>`;
+}
+
 /* ---------- 💳 Card sales reports (Valor) — Sales / Float / Assistant Manager / Manager, or admins ----------
    No live numbers: pick a reader, click a button, get a PDF pulled from Valor at that moment. */
 const CARD_SALES_ROLES = ["Sales", "Float", "Assistant Manager", "Manager"];
@@ -3761,6 +4205,7 @@ function renderBellMenu() {
       if (i.streak >= 2) flag = `<div class="bell-flag ${i.streak >= 3 ? "hot" : ""}">🔁 ${i.streak} business days in a row</div>`;
       else if (i.last7 >= 3) flag = `<div class="bell-flag ${i.last7 >= 4 ? "hot" : ""}">📅 ${i.last7} of the last 7 days</div>`;
     }
+    if (i.kind === "pto_request") text = `🌴 <b>${esc(i.name)}</b> requested PTO: ${esc(shortDay(i.data.from))}${i.data.to !== i.data.from ? ` – ${esc(shortDay(i.data.to))}` : ""}${i.data.partial ? ` (${esc(fmtClockTime(i.data.fromTime))}–${esc(fmtClockTime(i.data.toTime))})` : ""} <button class="btn small" onclick="state.bellOpen = false; openPtoReview()">Review</button>`;
     if (i.kind === "cc_auto_failed") text = `<span class="bad-text">⚠ Automatic CC report to Discord failed</span> (${esc((i.data.slot || "").slice(11))}): ${esc(i.data.error || "")}`;
     return `<div class="bell-item ${i.id > seen ? "new" : ""}"><div>${text}</div>${flag}<div class="bell-time">${esc(when(i.at))}</div></div>`;
   }).join("");

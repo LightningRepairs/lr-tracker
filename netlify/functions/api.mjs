@@ -17,6 +17,7 @@ const keyFor = me => decryptSecret(me.rs_api_key_enc) || undefined;
 import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
+import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
 import { getAutoSettings, cleanAutoSettings, webhookInfo, setWebhook, sendCardReport, lastAutoRun, sendReportNow, discordReady, pingWebhook, getSendMessage, setSendMessage } from "../../lib/ccauto.mjs";
@@ -60,6 +61,7 @@ export default async (req, context) => {
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
     if (req.method === "GET" && route === "/state") return json(await buildState(me, { force: url.searchParams.get("refresh") === "1" }));
+    if (req.method === "GET" && route === "/schedule") return json(await getSchedule(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "POST") {
       switch (route) {
         case "/position":      return json(await setPosition(me, body));
@@ -75,6 +77,10 @@ export default async (req, context) => {
         case "/diagnosis":     return json(await answerDiagnosis(me, body));
         case "/input/dismiss": return json(await dismissInput(me, body));
         case "/due":           return json(await setDueDate(me, body));
+        case "/schedule/calloff":      return json(await callOff(me, body));
+        case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
+        case "/schedule/pto":          return json(await requestPto(me, body));
+        case "/schedule/pto-cancel":   return json(await cancelPto(me, body));
       }
       if (route.startsWith("/admin/")) {
         if (!me.is_admin) throw new HttpError(403, "Admins only");
@@ -102,6 +108,9 @@ export default async (req, context) => {
           case "/admin/pin":                return json(await setPin(body));
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
+          case "/admin/pto-decide":         return json(await decidePto(me, body));
+          case "/admin/schedule-cal":       return json(await setScheduleCal(body));
+          case "/admin/gcal-robot":         return json(await saveRobot(body));
         }
       }
     }
@@ -129,6 +138,7 @@ export default async (req, context) => {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
     if (e instanceof RsError) return json({ error: e.message }, 502);
     if (e instanceof ValorError) return json({ error: e.message }, 502);
+    if (e && Number.isInteger(e.status) && e.status >= 400 && e.status < 500) return json({ error: e.message }, e.status);
     console.error(e);
     return json({ error: e.message || "Server error" }, 500);
   }
