@@ -695,6 +695,7 @@
   .sc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .sc-top h2 { margin: 0; }
   .sc-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn.sc-soon, .btn.sc-soon:hover { background: color-mix(in srgb, var(--text-muted) 16%, var(--surface)); color: var(--text-muted); border-color: color-mix(in srgb, var(--text-muted) 40%, transparent); box-shadow: none; cursor: not-allowed; opacity: 1; }
   .btn.sc-calloff { background: #fde8e8; border-color: var(--critical); color: var(--critical); }
   .sc-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .sc-title { font-size: 18px; font-weight: 800; min-width: 190px; }
@@ -1385,7 +1386,7 @@ setInterval(() => {
   if (state.screen !== "app" || document.hidden) return;
   loadState().catch(e => console.warn(e));
   if (state.tab === "reports") loadReportLive();
-  if (state.tab === "schedule" && Date.now() - (state.schedLoadedAt || 0) > 60000) loadSchedule();
+  if (calendarOpen() && Date.now() - (state.schedLoadedAt || 0) > 60000) loadSchedule();
 }, POLL_MS);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.screen === "app") loadState().catch(() => {});
@@ -1522,9 +1523,9 @@ function routeFromState() {
 function applyRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "cards") { parts.splice(0, 1, "apps", "cards"); }   // old link → LR Apps › card report
+  if (parts[0] === "schedule") { parts.splice(0, 1, "apps", "calendar"); }
   let tab = parts[0] || "day";
-  if (!["day", "team", "schedule", "apps", "settings", "reports", "admin"].includes(tab)) tab = "day";
-  if (tab === "schedule") setTimeout(() => loadSchedule(), 0);
+  if (!["day", "team", "apps", "settings", "reports", "admin"].includes(tab)) tab = "day";
   const app = tab === "apps" && parts[1] ? LR_APPS.find(a => a.key === parts[1]) : null;
   state.appOpen = app && app.can() ? app.key : null;
   if (state.appOpen) setTimeout(app.open, 0);
@@ -1562,7 +1563,6 @@ function renderApp() {
       <div class="tabs">
         <button class="tab ${state.tab==='day'?'active':''}" onclick="setTab('day')">My Day</button>
         <button class="tab ${state.tab==='team'?'active':''}" onclick="setTab('team')">Team</button>
-        <button class="tab ${state.tab==='schedule'?'active':''}" onclick="setTab('schedule')">📅 Schedule</button>
         <button class="tab ${state.tab==='apps'?'active':''}" onclick="setTab('apps')">LR Apps</button>
         <button class="tab ${state.tab==='settings'?'active':''}" onclick="setTab('settings')">Settings</button>
         ${isAdmin ? `<button class="tab ${state.tab==='reports'?'active':''}" onclick="setTab('reports')">Reports</button>` : ""}
@@ -1593,7 +1593,7 @@ function renderApp() {
     </div>
     <main class="content">
       ${state.rsError ? `<div class="rs-warning"><b>Can't reach RepairShopr right now</b> — showing what the app already knows. ${state.currentUser.admin ? `<br><span style="opacity:.8">${esc(state.rsError)}</span>` : ""}</div>` : ""}
-      ${state.tab === 'day' ? renderDay() : state.tab === 'team' ? renderTeam() : state.tab === 'schedule' ? renderSchedule() : state.tab === 'admin' ? renderAdmin() : state.tab === 'reports' ? renderReports() : state.tab === 'apps' ? renderApps() : renderSettings()}
+      ${state.tab === 'day' ? renderDay() : state.tab === 'team' ? renderTeam() : state.tab === 'admin' ? renderAdmin() : state.tab === 'reports' ? renderReports() : state.tab === 'apps' ? renderApps() : renderSettings()}
     </main>
   `;
 }
@@ -2862,7 +2862,7 @@ function assignToMe(ticketId) {
 /* ---------- Admin console ---------- */
 const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
-  { key: "schedule", icon: "📅", label: "Schedule",               desc: "Google Calendar links, call-offs & PTO" },
+  { key: "schedule", icon: "📅", label: "Calendar",               desc: "Google Calendar links for the Calendar app" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
@@ -3709,6 +3709,7 @@ function renderRefurbRow(f) {
    Months are Mon–Sun weeks; a week belongs to the month its Monday is in. You see 3 months: the newest
    finalized one and the two before it (next month finalizes on the 16th). The server only sends those. */
 const SCHED_H0 = 8, SCHED_H1 = 21, SCHED_PX = 40;
+const TIME_OFF_ON = false;   // "Submit time off request" is greyed out until time off requests are built out
 const SCHED_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const sAdd = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const sDow = d => new Date(d + "T12:00:00Z").getUTCDay();
@@ -3718,13 +3719,14 @@ const sMonShort = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { 
 function fmtHour(h) { if (h == null) return ""; const hh = Math.floor(h), m = Math.round((h - hh) * 60); return `${((hh + 11) % 12) + 1}${m ? ":" + String(m).padStart(2, "0") : ""}${hh >= 12 && hh < 24 ? "p" : "a"}`; }
 function fmtClockTime(t) { if (!t) return ""; const [h, m] = t.split(":").map(Number); return fmtHour(h + m / 60); }
 let schedLoading = null;
+const calendarOpen = () => state.tab === "apps" && state.appOpen === "calendar";
 async function loadSchedule(force) {
   if (schedLoading && !force) return schedLoading;
   schedLoading = (async () => {
     try { state.sched = await api(force ? "/schedule?refresh=1" : "/schedule"); state.schedError = null; state.schedLoadedAt = Date.now(); }
     catch (e) { state.schedError = e.message; }
     finally { schedLoading = null; }
-    if (state.tab === "schedule" || (state.tab === "admin" && state.adminSection === "schedule")) { if (safeToRerender()) render(); else pendingRender = true; }
+    if (calendarOpen() || (state.tab === "admin" && state.adminSection === "schedule")) { if (safeToRerender()) render(); else pendingRender = true; }
   })();
   return schedLoading;
 }
@@ -3829,7 +3831,7 @@ function renderSchedWeek(mon) {
 }
 function renderSchedule() {
   const sc = state.sched;
-  if (!sc) return `<div class="panel"><h2>📅 Schedule</h2><div class="meter-note">${state.schedError ? `<span class="bad-text">${esc(state.schedError)}</span>` : "Loading…"}</div></div>`;
+  if (!sc) return `<div class="panel"><h2>📅 Calendar</h2><div class="meter-note">${state.schedError ? `<span class="bad-text">${esc(state.schedError)}</span>` : "Loading…"}</div></div>`;
   const w = sc.window, months = w.months, view = state.schedView === "week" ? "week" : "month";
   const m = schedShownMonth(), wk = schedWeekStart();
   const curIdx = months.findIndex(x => x.start === w.current);
@@ -3840,16 +3842,15 @@ function renderSchedule() {
   const hidden = schedHidden();
   const people = sc.people.filter(pid => PEOPLE[pid]).sort((a, b) => (b === state.me) - (a === state.me) || PEOPLE[a].name.localeCompare(PEOPLE[b].name));
   const body = !sc.people.length
-    ? `<div class="meter-note" style="padding:20px 4px">No calendars are linked yet.${state.currentUser.admin ? ` Add everyone's Google Calendar link in <a href="#/admin/schedule">Admin Console → Schedule</a>.` : " Samuel is setting this up."}</div>`
+    ? `<div class="meter-note" style="padding:20px 4px">No calendars are linked yet.${state.currentUser.admin ? ` Add everyone's Google Calendar link in <a href="#/admin/schedule">Admin Console → Calendar</a>.` : " Samuel is setting this up."}</div>`
     : view === "week" ? renderSchedWeek(wk) : renderSchedMonth(m);
   return `
     <div class="panel sched-panel">
       <div class="sc-top">
-        <h2>📅 Schedule</h2>
+        <h2>📅 Calendar</h2>
         <div class="sc-actions">
-          ${sc.admin ? `<button class="btn small ${pending ? "primary" : ""}" onclick="openPtoReview()">🗂 PTO requests${pending ? ` (${pending})` : ""}</button>` : ""}
-          <button class="btn sc-calloff" onclick="openSchedModal('co')">🚫 Call off</button>
-          <button class="btn primary" onclick="openSchedModal('pto')">🌴 Submit PTO Request</button>
+          ${TIME_OFF_ON && sc.admin ? `<button class="btn small ${pending ? "primary" : ""}" onclick="openPtoReview()">🗂 Time off requests${pending ? ` (${pending})` : ""}</button>` : ""}
+          <button class="btn ${TIME_OFF_ON ? "primary" : "sc-soon"}" ${TIME_OFF_ON ? `onclick="openSchedModal('pto')"` : `disabled title="Coming soon"`}>🗓 Submit time off request</button>
         </div>
       </div>
       <div class="sc-nav">
@@ -3872,7 +3873,7 @@ function renderSchedule() {
         <span class="sc-chip"><span class="sc-dot" style="background:var(--s4)"></span><span class="sc-n">Shift</span><span class="sc-t">10a–6p</span></span>
         <span class="sc-chip offsite"><span class="sc-dot" style="background:var(--brand-navy)"></span><span class="sc-n">Off-site / meeting</span></span>
         <span class="sc-chip co"><span class="sc-dot" style="background:var(--s1)"></span><span class="sc-n">Called off</span></span>
-        <span class="sc-chip pto"><span class="sc-dot" style="background:var(--s3)"></span><span class="sc-n">PTO</span></span>
+        ${TIME_OFF_ON ? `<span class="sc-chip pto"><span class="sc-dot" style="background:var(--s3)"></span><span class="sc-n">Time off</span></span>` : ""}
         <span class="meter-note">Mon–Sat. A week belongs to the month its Monday is in.</span>
       </div>
     </div>
@@ -3887,7 +3888,7 @@ function openSchedModal(which) {
   if (which === "pto") state.ptoDraft = { from: "", to: "", partial: false, fromTime: "09:00", toTime: "13:00", note: "" };
   render();
 }
-function openPtoReview() { if (state.tab !== "schedule") { setTab("schedule"); } state.schedModal = "review"; loadSchedule(); render(); }
+function openPtoReview() { if (!calendarOpen()) openApp("calendar"); state.schedModal = "review"; loadSchedule(); render(); }
 function closeSchedModal() { state.schedModal = null; render(); }
 function schedMyShiftText(day) {
   if (!day) return "";
@@ -4007,13 +4008,13 @@ function calCell(pid, kind, last4v, statusRow) {
 }
 function renderAdminSchedule() {
   const sc = state.sched;
-  if (!sc || !sc.admin) return `<div class="panel">${backCrumb()}<h2>📅 Schedule</h2><div class="meter-note">${state.schedError ? esc(state.schedError) : "Loading…"}</div></div>`;
+  if (!sc || !sc.admin) return `<div class="panel">${backCrumb()}<h2>📅 Calendar</h2><div class="meter-note">${state.schedError ? esc(state.schedError) : "Loading…"}</div></div>`;
   const a = sc.admin, stat = (pid, kind) => a.status.find(x => x.pid === pid && x.kind === kind);
   const coStat = a.status.find(x => x.kind === "calloff");
   return `
     <div class="panel" style="overflow-x:auto">
       ${backCrumb()}
-      <h2>📅 Schedule — Google Calendar links</h2>
+      <h2>📅 Calendar — Google Calendar links</h2>
       <details class="labor-setting" style="margin:0 0 12px"><summary>Where do I find a calendar's secret link?</summary>
         <ol class="meter-note" style="margin:6px 0 0 18px;line-height:1.6">
           <li>On a computer, open <b>Google Calendar</b> → the ⚙ gear → <b>Settings</b>.</li>
@@ -4034,7 +4035,7 @@ function renderAdminSchedule() {
       <div class="meter-note">Shared calendar people already use to call off. An event counts for whoever is named in its title ("Drew — sick"); a first name works as long as nobody else has it.${coStat && coStat.ok && coStat.unmatched ? ` <span class="bad-text">${coStat.unmatched === 1 ? "1 event doesn't" : `${coStat.unmatched} events don't`} name anyone in the app.</span>` : ""}</div>
       ${calCell(null, "calloff", a.calloffLast4, coStat)}
     </div>
-    <div class="panel">
+    ${TIME_OFF_ON ? `<div class="panel">
       <h2>🤖 Let the app write to the Call off calendar <span class="meter-note" style="display:inline">(optional)</span></h2>
       <div class="meter-note">Without this, call-offs and PTO made in the app show in the app only. With it, they're also added to the Google Call off calendar (name only — never the reason).</div>
       ${a.robot ? `<div class="key-state" style="margin:8px 0"><span class="pin-state ok">✓ robot saved</span> <code>${esc(a.robot.email)}</code> <button class="bt-del" onclick="saveRobotCfg(true)" title="Remove">✕</button></div>` : ""}
@@ -4054,7 +4055,7 @@ function renderAdminSchedule() {
         <input id="robot-cal" data-draft="1" class="admin-input" type="text" placeholder="Call off calendar ID (…@group.calendar.google.com)" value="${esc(state.robotCal ?? (a.robot?.calendarId || ""))}" oninput="state.robotCal = this.value">
         <button class="btn small primary" style="align-self:flex-start" onclick="saveRobotCfg(false)">Save &amp; test</button>
       </div>
-    </div>`;
+    </div>` : ""}`;
 }
 
 /* ---------- 💳 Card sales reports (Valor) — Sales / Float / Assistant Manager / Manager, or admins ----------
@@ -4223,6 +4224,7 @@ function toggleBell() {
 }
 /* ---------- LR Apps: a home screen of small tools. Everyone sees every app; locked ones are greyed out. ---------- */
 const LR_APPS = [
+  { key: "calendar", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
   { key: "cards", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
