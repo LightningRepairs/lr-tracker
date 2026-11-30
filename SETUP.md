@@ -3,6 +3,7 @@
 How it fits together:
 
 - `public/index.html` is the whole app the techs see.
+- `netlify/functions/refresh-rs.mjs` runs every minute and saves a fresh copy of your RepairShopr tickets, so logging in never has to wait on RepairShopr.
 - `netlify/functions/api.mjs` (+ `lib/`) is the server. It runs on Netlify, holds the RepairShopr API key and database password, and is the only thing that talks to RepairShopr and Supabase. The browser never sees either key.
 - `db/schema.sql` creates the database in a new Supabase project. This is separate from the old lr-tracker database, which isn't touched.
 
