@@ -995,12 +995,14 @@
   .valor-test { margin-top: 10px; font-size: 11.5px; white-space: pre-wrap; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; max-height: 320px; overflow: auto; }
   .reader-name-row { display: flex; gap: 10px; align-items: center; margin: 4px 0; }
   .reader-name-row > .meter-note { min-width: 60px; margin: 0; }
-  .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 12px; padding: 6px 0 4px; }
+  .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 18px 12px; padding: 6px 0 4px; }
   .app-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; background: none; border: none; padding: 8px 4px; border-radius: 14px; cursor: pointer; color: var(--text-primary); font: inherit; }
   .app-tile:hover:not(.locked) { background: var(--surface-2); }
   .app-tile:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
   .app-icon { position: relative; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 32px; box-shadow: 0 3px 8px rgba(0,0,0,.18); }
-  .app-name { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.25; max-width: 110px; }
+  .app-name { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.25; max-width: 130px; }
+  .plat-name { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .plat-ico { width: 1.35em; height: 1.35em; flex: none; display: inline-block; vertical-align: -0.15em; }
   .app-tile.locked { cursor: not-allowed; }
   .app-tile.locked .app-icon { filter: grayscale(1); opacity: .45; box-shadow: none; }
   .app-tile.locked .app-name { color: var(--text-muted); }
@@ -3199,15 +3201,15 @@ function renderAdmin() {
 const ADMIN_APPS = [
   { key: "schedule", icon: "📅", label: "Calendar",        desc: "Google Calendar links for the Calendar app", group: "Employee Tools" },
   { key: "auto",     icon: "💳", label: "CC Report",       desc: "Automatic CC reports to Discord, Send buttons & message", group: "Employee Tools" },
-  { key: "android",  icon: "🧹", label: "Mobile Cleaner 🤖", desc: "Android: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
+  { key: "android",  icon: "🧹", label: "Mobile Cleaner", plat: "android", desc: "Android: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
   { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill", group: "Service Tools" },
-  { key: "ios",      icon: "🧹", label: "Mobile Cleaner 🍎", desc: "iPhone: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
+  { key: "ios",      icon: "🧹", label: "Mobile Cleaner", plat: "ios", desc: "iPhone: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
 ];
 const adminMenuItems = list => list.map(it => `
           <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
             <span class="admin-menu-icon">${it.icon}</span>
             <span class="admin-menu-text">
-              <span class="admin-menu-label">${it.label}</span>
+              <span class="admin-menu-label">${it.plat ? cleanerTitle(it.plat) : it.label}</span>
               <span class="admin-menu-desc">${it.desc}</span>
             </span>
             <span class="admin-menu-chevron">&rsaquo;</span>
@@ -3215,7 +3217,7 @@ const adminMenuItems = list => list.map(it => `
 function renderAdminApps() {
   const groups = [...new Set(ADMIN_APPS.map(x => x.group))];
   return `<div class="panel">${backCrumb()}<h2>📱 App settings</h2>
-    ${groups.map(g => `<div class="admin-group-title">${esc(g)}</div><div class="admin-menu">${adminMenuItems(ADMIN_APPS.filter(x => x.group === g).sort((x, y) => x.label.localeCompare(y.label)))}</div>`).join("")}</div>`;
+    ${groups.map(g => `<div class="admin-group-title">${esc(g)}</div><div class="admin-menu">${adminMenuItems(ADMIN_APPS.filter(x => x.group === g).sort((x, y) => x.label.localeCompare(y.label) || (x.plat === "ios") - (y.plat === "ios")))}</div>`).join("")}</div>`;
 }
 function renderAdminMenu() {
   return `
@@ -3226,7 +3228,7 @@ function renderAdminMenu() {
           <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
             <span class="admin-menu-icon">${it.icon}</span>
             <span class="admin-menu-text">
-              <span class="admin-menu-label">${it.label}</span>
+              <span class="admin-menu-label">${it.plat ? cleanerTitle(it.plat) : it.label}</span>
               <span class="admin-menu-desc">${it.desc}</span>
             </span>
             <span class="admin-menu-chevron">&rsaquo;</span>
@@ -3237,7 +3239,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-79";
+const APP_BUILD = "52-80";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4443,9 +4445,15 @@ const AC_PKG = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
 const AC_DENSITY = { xxxhdpi: 6, xxhdpi: 5, xhdpi: 4, hdpi: 3, mdpi: 2, ldpi: 1 };
 let acDev = null;            // { serial, shell(cmd) → text, shellBytes(cmd) → Uint8Array, close() }
 let acTango = null;
-// The two cleaners share a name so they sit side by side: "Mobile Cleaner 🤖" (Android) and "Mobile Cleaner 🍎" (iPhone).
-const CLEANER_NAME = { android: "Mobile Cleaner 🤖", ios: "Mobile Cleaner 🍎" };
-const cleanerName = (P = acPlat()) => CLEANER_NAME[P === "ios" ? "ios" : "android"];
+// The two cleaners share a name so they sit side by side: "Mobile Cleaner" + a small phone icon — Android (green,
+// punch-hole camera) and iPhone (dark, Dynamic Island). Plain phone drawings, not the companies' logos.
+const PLAT_ICON = {
+  android: `<svg class="plat-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="0.75" width="9" height="14.5" rx="2" fill="#3ddc84" stroke="#0b6b3a" stroke-width="1"/><rect x="4.6" y="2.6" width="6.8" height="10.6" rx="0.6" fill="#eafff3"/><circle cx="8" cy="1.75" r="0.6" fill="#0b6b3a"/></svg>`,
+  ios: `<svg class="plat-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="0.75" width="9" height="14.5" rx="2.4" fill="#3a3f47" stroke="#15181c" stroke-width="1"/><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.6" fill="#dfe8f5"/><rect x="6.3" y="2.5" width="3.4" height="1.1" rx="0.55" fill="#15181c"/></svg>`,
+};
+const platKey = P => (P === "ios" ? "ios" : "android");
+const cleanerName = (P = acPlat()) => `Mobile Cleaner (${platKey(P) === "ios" ? "iPhone" : "Android"})`;     // plain text
+const cleanerTitle = (P = acPlat()) => `<span class="plat-name">Mobile Cleaner ${PLAT_ICON[platKey(P)]}</span>`;   // with the icon
 // One set of code runs both cleaners: which one is on screen decides whose state you get.
 function acPlat() { return (state.tab === "admin" ? state.adminSection === "ios" : state.appOpen === "ios") ? "ios" : "android"; }
 const acPD = (P = acPlat()) => ((state.acPD ||= {})[P] ||= {});     // per-platform safe list + auto-select rules
@@ -4801,7 +4809,7 @@ function renderAdminRemoved() {
   </div>`;
 }
 function renderAdminSafe() {
-  return `${backCrumb()}<div class="admin-page-title">${cleanerName()} settings</div>` + renderAdminKeywords() + renderAdminSafeList() + renderAdminRemoved();
+  return `${backCrumb()}<div class="admin-page-title">${cleanerTitle()} settings</div>` + renderAdminKeywords() + renderAdminSafeList() + renderAdminRemoved();
 }
 function renderAdminSafeList() {
   const f = state.safeAdmin, S = acPD().safe, list = S?.apps, ios = acPlat() === "ios";
@@ -5086,7 +5094,7 @@ async function acFinish() {
 function renderAndroidCleaner() {
   const a = acState();
   const usb = !!navigator.usb || !!window.__ANDROID_MOCK__;
-  if (!usb) return `<div class="panel"><h2>${cleanerName("android")}</h2><div class="meter-note">This app talks to the phone over USB, which only <b>Chrome</b> or <b>Edge</b> on a computer can do. Open the tracker in one of those.</div></div>`;
+  if (!usb) return `<div class="panel"><h2>${cleanerTitle("android")}</h2><div class="meter-note">This app talks to the phone over USB, which only <b>Chrome</b> or <b>Edge</b> on a computer can do. Open the tracker in one of those.</div></div>`;
   const v = acView(), dev = a.device;
   const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
   const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
@@ -5102,7 +5110,7 @@ function renderAndroidCleaner() {
   return `
     <div class="panel ac-panel">
       <div class="ac-head">
-        <h2>${cleanerName("android")}</h2>
+        <h2>${cleanerTitle("android")}</h2>
         ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${dev.imei ? `IMEI ${esc(dev.imei)} · ` : ""}S/N ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="acDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
           : `<button class="btn primary" onclick="acConnect(true)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>
@@ -5326,7 +5334,7 @@ function renderIosCleaner() {
   return `
     <div class="panel ac-panel">
       <div class="ac-head">
-        <h2>${cleanerName("ios")}</h2>
+        <h2>${cleanerTitle("ios")}</h2>
         ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${dev.ios ? `iOS ${esc(dev.ios)} · ` : ""}${dev.imei ? `IMEI ${esc(dev.imei)} · ` : ""}S/N ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="icDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
           : `<button class="btn primary" onclick="icConnect()" ${waiting ? "disabled" : ""}>🔌 Connect iPhone</button>
@@ -5758,9 +5766,9 @@ function renderAdminConsult() {
 const LR_APP_ROWS = ["Employee Tools", "Service Tools"];
 const LR_APPS = [
   { key: "calendar", row: "Employee Tools", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
-  { key: "android", row: "Service Tools", name: "Mobile Cleaner 🤖", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
+  { key: "android", row: "Service Tools", name: "Mobile Cleaner", plat: "android", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
   { key: "consult", row: "Service Tools", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
-  { key: "ios", row: "Service Tools", name: "Mobile Cleaner 🍎", icon: "🧹", color: "#0a84ff", can: () => true, render: () => renderIosCleaner(), open: () => icOpen() },
+  { key: "ios", row: "Service Tools", name: "Mobile Cleaner", plat: "ios", icon: "🧹", color: "#0a84ff", can: () => true, render: () => renderIosCleaner(), open: () => icOpen() },
   { key: "cards", row: "Employee Tools", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
@@ -5775,12 +5783,13 @@ function renderApps() {
   if (app) return `<div class="breadcrumb"><button class="btn ghost small" onclick="closeApp()">&larr; LR Apps</button></div>${app.render()}`;
   const tile = a => {
     const ok = a.can();
-    return `<button type="button" class="app-tile ${ok ? "" : "locked"}" ${ok ? `onclick="openApp('${a.key}')"` : "disabled"} title="${esc(ok ? a.name : a.locked)}">
+    return `<button type="button" class="app-tile ${ok ? "" : "locked"}" ${ok ? `onclick="openApp('${a.key}')"` : "disabled"} title="${esc(ok ? (a.plat ? cleanerName(a.plat) : a.name) : a.locked)}">
       <span class="app-icon-wrap"><span class="app-icon" style="background:${a.color}">${a.icon}</span>${ok ? "" : `<span class="app-lock">🔒</span>`}</span>
-      <span class="app-name">${esc(a.name)}</span>
+      <span class="app-name">${a.plat ? cleanerTitle(a.plat) : esc(a.name)}</span>
     </button>`;
   };
-  const byName = (x, y) => x.name.localeCompare(y.name);
+  const PLAT_ORDER = { android: 0, ios: 1 };
+  const byName = (x, y) => x.name.localeCompare(y.name) || (PLAT_ORDER[x.plat] ?? 0) - (PLAT_ORDER[y.plat] ?? 0);
   const rows = LR_APP_ROWS.map(r => [r, LR_APPS.filter(a => a.row === r).sort(byName)]).filter(([, list]) => list.length);
   return `<div class="panel apps-panel"><h2>LR Apps</h2>${rows.map(([r, list]) => `<div class="apps-row"><h3>${esc(r)}</h3><div class="app-grid">${list.map(tile).join("")}</div></div>`).join("")}</div>`;
 }
