@@ -849,6 +849,13 @@
   .ac-safelist code { font-size: 11.5px; color: var(--text-muted); }
   .safe-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0 4px; }
   .safe-add input { width: 200px; }
+  .ac-safegroups { margin-top: 10px; }
+  .ac-safescroll { max-height: 58vh; overflow: auto; margin-top: 2px; padding-right: 2px; }
+  .ac-safegroups .queue-group { margin-bottom: 6px; }
+  .ac-safegroups .queue-group-header:disabled { cursor: default; opacity: 1; }
+  .ac-safebody { padding: 0 !important; }
+  .ac-saferow { display: flex; justify-content: space-between; gap: 10px; padding: 5px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
+  .ac-saferow code { font-size: 11.5px; color: var(--text-muted); }
   .ac-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
   .ac-tabs button { border: 1.5px solid var(--grid); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
   .ac-tabs button.on { background: var(--brand-navy); border-color: var(--brand-navy); color: #fff; }
@@ -4392,6 +4399,32 @@ function acSafeGroups(apps) {
   const big = Object.keys(by).filter(d => by[d].length >= 5).sort((x, y) => by[y].length - by[x].length);
   return { by, tabs: ["All", ...big, ...(Object.keys(by).some(d => !big.includes(d)) ? ["Other"] : [])], big };
 }
+// Collapsible developer groups, like the Team tab's dropdown lists. All start closed; searching opens the
+// groups that have a match (and hides the rest).
+state.acSafeOpen = new Set();
+function acSafeToggle(dev) { state.acSafeOpen.has(dev) ? state.acSafeOpen.delete(dev) : state.acSafeOpen.add(dev); render(); }
+function acSafeGroupsHtml(list, q, editable) {
+  const by = {}; for (const x of list) (by[x.dev] ||= []).push(x);
+  const big = Object.keys(by).filter(d => by[d].length >= 3).sort((x, y) => by[y].length - by[x].length || x.localeCompare(y));
+  const groups = big.map(d => [d, by[d]]);
+  const rest = list.filter(x => !big.includes(x.dev));
+  if (rest.length) groups.push(["Other", rest]);
+  q = String(q || "").trim().toLowerCase();
+  const hit = x => !q || x.name.toLowerCase().includes(q) || x.pkg.toLowerCase().includes(q) || x.dev.toLowerCase().includes(q);
+  const html = groups.map(([dev, apps]) => {
+    const shown = apps.filter(hit);
+    if (!shown.length) return "";
+    const open = q ? true : state.acSafeOpen.has(dev);
+    const rows = shown.map(x => `<div class="ac-saferow"><span>${esc(x.name)}${dev === "Other" ? ` <span class="meter-note">· ${esc(x.dev)}</span>` : ""}</span><span><code>${esc(x.pkg)}</code>${editable ? ` <button class="bt-del" onclick="safeRemove(${jsArg(x.pkg)})" title="Remove from the safe list">✕</button>` : ""}</span></div>`).join("");
+    return `<div class="queue-group${open ? " open" : ""}">
+      <button class="queue-group-header" onclick="acSafeToggle(${jsArg(dev)})" ${q ? "disabled" : ""}>
+        <span class="queue-caret">${open ? "▼" : "▶"}</span><span class="queue-group-label">${esc(dev)}</span><span class="queue-group-count">${q ? `${shown.length} / ` : ""}${apps.length}</span>
+      </button>
+      ${open ? `<div class="queue-group-body ac-safebody">${rows}</div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="ac-safegroups">${html || `<div class="meter-note" style="padding:10px">No matches.</div>`}</div>`;
+}
 function acSafeFilter(apps, q, tab, big) {
   q = String(q || "").trim().toLowerCase();
   return apps.filter(x => (tab === "All" || (tab === "Other" ? !big.includes(x.dev) : x.dev === tab)) && (!q || x.name.toLowerCase().includes(q) || x.pkg.toLowerCase().includes(q) || x.dev.toLowerCase().includes(q)));
@@ -4412,7 +4445,7 @@ function safeReset() { if (confirm("Go back to the built-in safe apps list? Apps
 function renderAdminSafe() {
   const f = state.safeAdmin, list = state.acSafe?.apps;
   if (!list) return `<div class="panel">${backCrumb()}<h2>🧹 Android Cleaner — safe apps</h2><div class="meter-note">Loading…</div></div>`;
-  const { tabs, big, by } = acSafeGroups(list), shown = acSafeFilter(list, f.q, tabs.includes(f.tab) ? f.tab : "All", big);
+  const { by } = acSafeGroups(list);
   return `<div class="panel">
     ${backCrumb()}
     <h2>🧹 Android Cleaner — safe apps <span class="meter-note" style="display:inline">${list.length} apps · ${state.acSafe.custom ? "edited" : "built-in list"}</span></h2>
@@ -4428,21 +4461,18 @@ function renderAdminSafe() {
     </div>
     <div class="meter-note">Tip: the package name is in the app's Play Store link — <code>play.google.com/store/apps/details?id=<b>com.example.app</b></code> — or in the Android Cleaner list under each app's name.</div>
     <input id="safe-q" data-draft="1" class="admin-input" style="width:100%;margin-top:10px" type="search" placeholder="Search apps…" value="${esc(f.q)}" oninput="state.safeAdmin.q = this.value; render()">
-    <div class="ac-tabs">${tabs.map(t => `<button class="${(tabs.includes(f.tab) ? f.tab : "All") === t ? "on" : ""}" onclick="state.safeAdmin.tab = ${jsArg(t)}; render()">${esc(t)}${t === "All" ? ` (${list.length})` : t === "Other" ? "" : ` (${by[t].length})`}</button>`).join("")}</div>
-    <div class="ac-safelist" style="max-height:60vh">${shown.map(x => `<div><span>${esc(x.name)} <span class="meter-note">· ${esc(x.dev)}</span></span><span><code>${esc(x.pkg)}</code> <button class="bt-del" onclick="safeRemove(${jsArg(x.pkg)})" title="Remove from the safe list">✕</button></span></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>
+    ${acSafeGroupsHtml(list, f.q, true)}
   </div>`;
 }
 function acOpenSafeList() { state.acSafeModal = { q: "", tab: "All" }; acLoadSafe().catch(e => showToast(e.message, "error")); render(); }
 function acSafePopup() {
   const m = state.acSafeModal, list = state.acSafe?.apps;
   if (!list) return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal ac-modal">Loading…</div></div>`;
-  const { tabs, big } = acSafeGroups(list), shown = acSafeFilter(list, m.q, m.tab, big);
   return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal" role="dialog" style="width:min(560px,100%)">
     <h3>Safe apps list <span class="meter-note">(${list.length})</span></h3>
     <div class="ac-q">Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file. Unticking “Show safe apps” hides them.${state.currentUser.admin ? " Edit it in Admin Console → Android Cleaner." : ""}</div>
     <input id="ac-safe-q" data-draft="1" class="admin-input" style="width:100%" type="search" placeholder="Search apps…" value="${esc(m.q)}" oninput="state.acSafeModal.q = this.value; render()">
-    <div class="ac-tabs">${tabs.map(t => `<button class="${m.tab === t ? "on" : ""}" onclick="state.acSafeModal.tab = ${jsArg(t)}; render()">${esc(t)}</button>`).join("")}</div>
-    <div class="ac-safelist">${shown.map(x => `<div><span>${esc(x.name)} <span class="meter-note">· ${esc(x.dev)}</span></span><code>${esc(x.pkg)}</code></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>
+    <div class="ac-safescroll">${acSafeGroupsHtml(list, m.q, false)}</div>
     <div class="sc-mfoot"><button class="btn" onclick="state.acSafeModal = null; render()">Close</button></div></div></div>`;
 }
 
