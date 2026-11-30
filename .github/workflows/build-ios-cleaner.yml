@@ -1,0 +1,52 @@
+# Builds LR-iOS-Cleaner.exe on a Windows machine at GitHub and commits it to public/downloads/,
+# so LR Apps → iOS Cleaner → "Download LR-iOS-Cleaner.exe" works. Runs by itself whenever anything in
+# tools/ios-cleaner changes (or on demand: Actions tab → Build LR iOS Cleaner → Run workflow).
+name: Build LR iOS Cleaner
+on:
+  push:
+    paths: ["tools/ios-cleaner/**", ".github/workflows/build-ios-cleaner.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: build-ios-cleaner
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the .exe
+        working-directory: tools/ios-cleaner
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pymobiledevice3>=11,<12" pyinstaller
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name LR-iOS-Cleaner --collect-all pymobiledevice3 ios_cleaner.py
+      - name: Quick check (the demo starts and answers)
+        working-directory: tools/ios-cleaner
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\LR-iOS-Cleaner.exe -ArgumentList "--demo","--no-tab" -PassThru
+          Start-Sleep -Seconds 15
+          $r = Invoke-RestMethod http://127.0.0.1:8766/api/ping
+          Stop-Process -Id $p.Id -Force
+          if ($r.app -ne "LR iOS Cleaner") { throw "helper didn't answer" }
+          "ping OK: $($r.app) $($r.version)"
+      - name: Keep a copy on this run (Actions → run → Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LR-iOS-Cleaner
+          path: tools/ios-cleaner/dist/LR-iOS-Cleaner.exe
+      - name: Put it in public/downloads and push
+        shell: bash
+        run: |
+          mkdir -p public/downloads
+          cp tools/ios-cleaner/dist/LR-iOS-Cleaner.exe public/downloads/LR-iOS-Cleaner.exe
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add public/downloads/LR-iOS-Cleaner.exe
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "Build LR-iOS-Cleaner.exe"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

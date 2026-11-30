@@ -4,7 +4,7 @@ REM Needs Python 3.9+ from python.org ("py" launcher). Run from this folder.
 REM Then copy dist\LR-iOS-Cleaner.exe to the repo's public\downloads\ folder and push,
 REM so LR Apps -> iOS Cleaner can offer it at /downloads/LR-iOS-Cleaner.exe.
 cd /d "%~dp0"
-py -m pip install --upgrade pymobiledevice3 pyinstaller || goto :err
+py -m pip install --upgrade "pymobiledevice3>=11,<12" pyinstaller || goto :err
 py -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name LR-iOS-Cleaner ^
   --collect-all pymobiledevice3 ^
