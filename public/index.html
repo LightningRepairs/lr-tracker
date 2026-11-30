@@ -849,7 +849,10 @@
   .ac-tag.auto { background: #fde2e1; color: #a32121; }
   .ac-opt { display: inline-flex; align-items: center; gap: 4px; }
   .ac-info { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 700 11px Georgia, serif; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-  .ac-info:hover { background: var(--text-secondary); color: var(--surface); }
+  .ac-info:hover, .ac-info.on { background: var(--text-secondary); color: var(--surface); }
+  .ac-checkrow { display: flex; align-items: center; gap: 8px; }
+  .ac-checkrow .ac-info { vertical-align: 1px; margin-left: 2px; }
+  .ac-checkinfo { margin: -4px 0 2px 26px; padding: 9px 11px; border: 1px solid var(--grid); border-radius: 8px; background: var(--surface-2); font-size: 12.5px; font-weight: 400; line-height: 1.5; }
   .ac-modal { width: min(460px, 100%); padding: 16px 18px; }
   .ac-modal h3 { font-size: 16px; margin: 0 0 2px; }
   .ac-q { font-size: 12.5px; color: var(--text-muted); margin-bottom: 10px; }
@@ -3234,7 +3237,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-77";
+const APP_BUILD = "52-78";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5039,18 +5042,20 @@ const AC_CHECKS = [
   "Checked for malicious “Routines” in the routines app (Samsung only)",
   "Checked for malicious subscriptions in Google Play store",
 ];
+// Same order as the server's list (lib/android.mjs IC_CHECKLIST). `info` = what the ⓘ next to it explains.
 const IC_CHECKS = [
-  "Restarted the iPhone, and confirmed all default apps are good",
   "Closed all Safari tabs",
   "Cleared Safari history and website data",
-  "Confirmed default search engine is Google",
-  "Turned off Safari website notifications",
   "Checked for malicious “Automations” in the Shortcuts app",
-  "Checked for malicious calendar subscriptions",
-  "Checked for unknown profiles / VPNs (VPN & Device Management)",
+  { t: "Checked for malicious calendar subscriptions", info: `<b>The scam:</b> a shady website shows a fake “Click Allow” or “Subscribe” pop-up. Tapping it quietly adds a <b>subscribed calendar</b> to the iPhone, which fills up with fake events like “⚠️ Your iPhone is infected! Tap to clean” — each linking to a scam site or a fake antivirus subscription. It looks like a virus, but it's just a calendar. The iOS Cleaner can't see it.
+    <br><b>The fix:</b> iOS 18 and newer: Settings → <b>Apps</b> → <b>Calendar</b> → <b>Calendar Accounts</b> → <b>Subscribed Calendars</b>. Older iOS: Settings → <b>Calendar</b> → <b>Accounts</b> → <b>Subscribed Calendars</b>. Delete any the customer doesn't recognize.` },
+  { t: "Checked for unknown profiles / VPNs (VPN & Device Management)", info: `<b>The scam:</b> a scam site or a fake “security”, “VPN” or “ad blocker” app talks the customer into installing a <b>configuration profile</b> or <b>VPN</b>. That can send all their internet traffic through the scammer, keep pushing ads and pop-ups, change settings, or even let someone else manage the phone. The iOS Cleaner can't see these either.
+    <br><b>The fix:</b> Settings → <b>General</b> → <b>VPN &amp; Device Management</b>. Tap anything the customer didn't set up → <b>Remove Profile</b> (or delete the VPN). Careful: work and school phones often have real profiles from the employer or school — ask before removing those.` },
   "Checked for malicious subscriptions in the App Store",
 ];
-const acChecks = (a = acState()) => (a.plat === "ios" ? IC_CHECKS : AC_CHECKS);
+const acChecks = (a = acState()) => (a.plat === "ios" ? IC_CHECKS : AC_CHECKS).map(x => (typeof x === "string" ? x : x.t));
+const acCheckInfo = (a, i) => { const x = (a.plat === "ios" ? IC_CHECKS : AC_CHECKS)[i]; return typeof x === "string" ? "" : x.info || ""; };
+function acToggleCheckInfo(i) { const a = acState(); (a.checkInfo ||= {})[i] = !a.checkInfo[i]; render(); }
 const AC_DONE_WAIT = 10;
 function acCheck(i, on) { acState().checks[i] = on; render(); }
 function acDoneLeft() { const d = acState().done; return d ? Math.max(0, AC_DONE_WAIT - Math.floor((Date.now() - (d.at || 0)) / 1000)) : 0; }
@@ -5134,7 +5139,9 @@ function acModals(a, dev) {
     ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
       <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
       <div class="meter-note">The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:</div>
-      <div class="ac-checks">${acChecks(a).map((label, i) => `<label><input type="checkbox" ${a.checks[i] ? "checked" : ""} onchange="acCheck(${i}, this.checked)"> ${esc(label)}</label>`).join("")}</div>
+      <div class="ac-checks">${acChecks(a).map((label, i) => { const info = acCheckInfo(a, i), open = a.checkInfo?.[i];
+        return `<div class="ac-checkrow"><label><input type="checkbox" ${a.checks[i] ? "checked" : ""} onchange="acCheck(${i}, this.checked)"> <span>${esc(label)}${info ? ` <button type="button" class="ac-info${open ? " on" : ""}" onclick="event.preventDefault(); event.stopPropagation(); acToggleCheckInfo(${i})" title="What's this?" aria-label="What's this?" aria-expanded="${open ? "true" : "false"}">i</button>` : ""}</span></label></div>
+          ${info && open ? `<div class="ac-checkinfo">${info}</div>` : ""}`; }).join("")}</div>
       <div class="meter-note">The boxes you tick go into a note on the ticket.</div>
       <div class="sc-mfoot"><button class="btn primary" id="ac-done-btn" onclick="acFinish()" ${acDoneReady() && !a.done.posting ? "" : "disabled"}>${a.done.posting ? "Posting…" : acDoneLabel()}</button></div>
     </div></div>` : ""}`;
