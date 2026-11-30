@@ -826,6 +826,10 @@
   .ac-ltr { display: flex; align-items: center; justify-content: center; background: var(--grid); color: var(--text-secondary); font-weight: 700; font-size: 15px; }
   .ac-nm { font-weight: 600; }
   .ac-pk { font: 11.5px ui-monospace, Consolas, monospace; color: var(--text-muted); word-break: break-all; }
+  .ac-tag.def { background: #e3effd; color: #1f4f8a; }
+  .ac-beta { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: var(--brand-gold); color: #0b1e3d; border-radius: 999px; padding: 0 6px; margin-left: 2px; }
+  .ac-free { margin-top: 8px; color: var(--text-primary); line-height: 1.8; }
+  .ac-free kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--surface); }
   .ac-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 10px; background: #fff1d6; color: #8a5a00; margin-left: 6px; font-weight: 600; }
   .ac-num { text-align: right; } .ac-n { color: var(--text-muted); }
   .ac-dt { color: var(--text-secondary); font-variant-numeric: tabular-nums; } .ac-dt.never { color: var(--text-muted); }
@@ -4131,7 +4135,31 @@ let acDev = null;            // { serial, shell(cmd) → text, shellBytes(cmd) �
 let acTango = null;
 function acState() {
   return (state.ac ||= { phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "name", sortD: 1, lastIdx: null,
-    filter: "", showSystem: false, keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
+    filter: "", hideSystem: acPref("hideSystem", true), hideDefault: acPref("hideDefault", true), keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
+}
+function acPref(k, dflt) { try { const v = localStorage.getItem("lr.ac." + k); return v == null ? dflt : v === "1"; } catch (e) { return dflt; } }
+function acSetPref(k, on) {
+  const a = acState(); a[k] = on;
+  try { localStorage.setItem("lr.ac." + k, on ? "1" : "0"); } catch (e) {}
+  for (const x of a.apps) if ((on && k === "hideSystem" && x.system) || (on && k === "hideDefault" && x.preloaded)) a.sel.delete(x.pkg);   // hidden = not selected
+  render();
+}
+// "Default" apps (Beta): came with the phone but Android lists them as user apps (Samsung / Google / carrier
+// preloads). Best guess — anything installed by hand from a file (where malware comes from) never counts.
+const AC_VENDOR = /^(com\.samsung\.|com\.sec\.|com\.google\.|com\.android\.|com\.osp\.|com\.monotype\.|com\.microsoft\.skydrive$|com\.att\.|com\.vzw\.|com\.verizon\.|com\.motricity\.verizon\.|com\.tmobile\.|com\.t[-_]?mobile\.|us\.com\.dt\.|com\.sprint\.|com\.dti\.|com\.aura\.)/;
+const AC_SIDELOAD = /packageinstaller|^com\.android\.chrome$|browser|^com\.sec\.android\.app\.myfiles$|files/i;
+const AC_STORE = /^(com\.android\.vending|com\.sec\.android\.app\.samsungapps|com\.amazon\.venezia)$/;
+const AC_RESTORE = /^(com\.sec\.android\.easyMover|com\.google\.android\.apps\.restore|com\.google\.android\.backuptransport)$/;
+const AC_OEM_INSTALLER = /^(com\.samsung\.|com\.sec\.|com\.android\.preinstall|com\.google\.android\.(gms|feedback|setupwizard)|android$)/;
+function acIsPreloaded(x, setupMs) {
+  if (x.system) return false;
+  const inst = x.installer && x.installer !== "null" ? x.installer : "";
+  if (inst && AC_SIDELOAD.test(inst)) return false;                     // installed from a file by someone
+  if (inst && AC_RESTORE.test(inst)) return false;                      // the customer's own apps, restored at setup
+  if (inst && !AC_STORE.test(inst) && !AC_OEM_INSTALLER.test(inst)) return false;   // put there by some other app
+  if (AC_VENDOR.test(x.pkg)) return true;                                // Samsung / Google / carrier package
+  const t = Date.parse(String(x.installed).replace(" ", "T"));
+  return !AC_STORE.test(inst) && !!setupMs && Number.isFinite(t) && t - setupMs < 36 * 3600e3;   // put on at first setup, not from a store
 }
 function acRender() { if (state.tab === "apps" && state.appOpen === "android") { if (safeToRerender()) render(); else pendingRender = true; } }
 function acLog(msg, cls) { const a = acState(); a.log.push({ t: new Date().toLocaleTimeString(), msg, cls }); if (a.log.length > 300) a.log.shift(); acRender(); setTimeout(() => { const el = document.getElementById("ac-log"); if (el) el.scrollTop = 1e9; }, 0); }
@@ -4143,7 +4171,13 @@ function acLoadTango() {
 function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); }
 
 /* ----- connect ----- */
-const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb). Close it — or run  adb kill-server  — then click Connect again.";
+const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb). Close that program, then click Connect again.";
+// A web page can't run programs on the computer, so "adb kill-server" can't be a button — but it's one paste away.
+const AC_FREE_CMD = "cmd /c taskkill /F /IM adb.exe";
+function acFreeHelp() {
+  return `<div class="ac-free">Close Coolmuster or any other phone program first. Still busy? Click <button class="btn small" onclick="acCopyFree()">📋 Copy fix</button> then press <kbd>Win</kbd>+<kbd>R</kbd>, paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>) and press <kbd>Enter</kbd>. It closes every hidden copy of adb holding the phone. Then click Connect again.</div>`;
+}
+async function acCopyFree() { try { await navigator.clipboard.writeText(AC_FREE_CMD); showToast("Copied — now Win+R, Ctrl+V, Enter"); } catch (e) { prompt("Copy this:", AC_FREE_CMD); } }
 async function acConnect() {
   const a = acState();
   a.error = null;
@@ -4229,7 +4263,7 @@ function acParseDumpsys(out) {
     if (m) { cur = (info[m[1]] ||= {}); continue; }
     if (!cur) continue;
     const s = line.trim();
-    for (const [key, f] of [["versionName=", "version"], ["firstInstallTime=", "installed"], ["lastUpdateTime=", "updated"]])
+    for (const [key, f] of [["versionName=", "version"], ["firstInstallTime=", "installed"], ["lastUpdateTime=", "updated"], ["installerPackageName=", "installer"]])
       if (s.startsWith(key) && !(f in cur)) cur[f] = s.slice(key.length).trim();
   }
   return info;
@@ -4265,7 +4299,7 @@ async function acLoadApps() {
   try {
     const user = acParsePkgList(await acDev.shell("pm list packages -f -3"));
     const pkgs = { ...user };
-    if (a.showSystem) for (const [k, v] of Object.entries(acParsePkgList(await acDev.shell("pm list packages -f")))) if (!(k in pkgs)) pkgs[k] = v;
+    for (const [k, v] of Object.entries(acParsePkgList(await acDev.shell("pm list packages -f")))) if (!(k in pkgs)) pkgs[k] = v;   // the hide settings filter the view
     const [dump, ds, us] = await Promise.all([acDev.shell("dumpsys package packages"), acDev.shell("dumpsys diskstats"), acDev.shell("dumpsys usagestats")]);
     const meta = acParseDumpsys(dump), disk = acParseDiskstats(ds), used = acParseUsage(us);
     const fallback = Object.keys(disk).length ? {} : await acApkSizes(Object.values(pkgs));
@@ -4274,11 +4308,14 @@ async function acLoadApps() {
       const m = meta[pkg] || {}, d = disk[pkg], old = keep.get(pkg);
       return { i: i + 1, pkg, path, system: !(pkg in user), version: m.version || "", installed: m.installed || "", updated: m.updated || "", lastUsed: used[pkg] || "",
         size: d ? d.app + d.data + d.cache : (fallback[path] || 0), apk: d ? d.app : (fallback[path] || 0), data: d ? d.data : null, cache: d ? d.cache : null,
-        name: old?.name || "", icon: old?.icon || null, infoDone: !!old?.infoDone };
+        installer: m.installer || "", name: old?.name || "", icon: old?.icon || null, infoDone: !!old?.infoDone };
     });
+    // When the phone was first set up ≈ the oldest install time among user apps (the preloads go on first).
+    const setupMs = Math.min(...a.apps.filter(x => !x.system).map(x => Date.parse(String(x.installed).replace(" ", "T"))).filter(Number.isFinite));
+    for (const x of a.apps) x.preloaded = acIsPreloaded(x, Number.isFinite(setupMs) ? setupMs : 0);
     for (const p of [...a.sel]) if (!pkgs[p]) a.sel.delete(p);
     a.phase = "ready";
-    acLog(`Loaded ${a.apps.length} apps in ${((performance.now() - t0) / 1000).toFixed(1)}s (sizes from ${Object.keys(disk).length ? "storage stats — can lag a few hours" : "APK files"})`);
+    acLog(`Read ${a.apps.length} apps (${a.apps.filter(x => x.system).length} system, ${a.apps.filter(x => x.preloaded).length} default) in ${((performance.now() - t0) / 1000).toFixed(1)}s (sizes from ${Object.keys(disk).length ? "storage stats — can lag a few hours" : "APK files"})`);
     acRender();
     acFetchInfo();
   } catch (e) { a.phase = "error"; a.error = e.message; acLog(e.message, "bad"); acRender(); }
@@ -4324,10 +4361,11 @@ async function acApkIcon(pkg) {
 /* ----- table ----- */
 function acView() {
   const a = acState(), q = a.filter.trim().toLowerCase();
-  const v = a.apps.filter(x => !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
+  const v = acVisible().filter(x => !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
   const get = x => a.sortK === "name" ? (x.name || x.pkg) : x[a.sortK];
   return v.sort((x, y) => { let p = get(x), r = get(y); if (typeof p === "string") { p = p.toLowerCase(); r = String(r || "").toLowerCase(); } return (p > r ? 1 : p < r ? -1 : 0) * a.sortD; });
 }
+function acVisible() { const a = acState(); return a.apps.filter(x => !(a.hideSystem && x.system) && !(a.hideDefault && x.preloaded)); }
 function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; render(); }
 function acRowClick(e, n) {
   const a = acState();
@@ -4351,9 +4389,11 @@ async function acUninstall() {
   if (!a.ticket || !a.sel.size || a.busy) return;
   const list = [...a.sel], byPkg = new Map(a.apps.map(x => [x.pkg, x]));
   const nm = p => { const x = byPkg.get(p); return x && x.name ? `${x.name}  (${p})` : p; };
-  const sys = list.filter(p => byPkg.get(p)?.system);
+  const sys = list.filter(p => byPkg.get(p)?.system), def = list.filter(p => byPkg.get(p)?.preloaded);
   if (!confirm(`Uninstall ${list.length} app${list.length === 1 ? "" : "s"} from ${a.device.name}?\n\n${list.slice(0, 25).map(nm).join("\n")}${list.length > 25 ? "\n…" : ""}` +
-    (sys.length ? `\n\n${sys.length} system app${sys.length === 1 ? "" : "s"} will be removed for the main user (can be restored).` : "") + `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`)) return;
+    (sys.length ? `\n\n⚠ ${sys.length} SYSTEM app${sys.length === 1 ? "" : "s"} (part of Android — can break the phone):\n${sys.slice(0, 15).map(nm).join("\n")}` : "") +
+    (def.length ? `\n\n⚠ ${def.length} app${def.length === 1 ? "" : "s"} that came with the phone — settings or saved data in ${def.length === 1 ? "it" : "them"} can be lost:\n${def.slice(0, 15).map(nm).join("\n")}` : "") +
+    `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`)) return;
   a.busy = true; render();
   const removed = [];
   for (const p of list) {
@@ -4418,7 +4458,7 @@ function renderAndroidCleaner() {
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag">system</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? '<span class="ac-tag def" title="Came with the phone (best guess)">default</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
       ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
@@ -4431,19 +4471,20 @@ function renderAndroidCleaner() {
           : `<button class="btn primary" onclick="acConnect()" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>`}
         ${status ? `<span class="ac-status">${status}</span>` : ""}
       </div>
-      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}</div>` : ""}
-      ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the phone in with <b>USB debugging</b> on (Settings → Developer options), then click <b>Connect phone</b> and pick it in the box Chrome shows.</div>` : ""}
+      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === AC_BUSY ? acFreeHelp() : ""}</div>` : ""}
+      ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the phone in with <b>USB debugging</b> on (Settings → Developer options), then click <b>Connect phone</b> and pick it in the box Chrome shows. <a href="#" onclick="event.preventDefault(); acState().showFree = !acState().showFree; render()">Phone busy?</a></div>${acState().showFree ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${acFreeHelp()}</div>` : ""}` : ""}
       ${ticket}
       ${dev ? `<div class="ac-bar">
         <button class="btn small" onclick="acLoadApps()" ${a.busy ? "disabled" : ""}>⟳ Refresh</button>
         <button class="btn small ac-danger" onclick="acUninstall()" ${a.sel.size && a.ticket && !a.busy ? "" : "disabled"}>${a.busy ? "Uninstalling…" : "🗑 Uninstall"}</button>
         <label><input type="checkbox" ${a.keepData ? "checked" : ""} onchange="acState().keepData = this.checked"> Keep app data</label>
-        <label><input type="checkbox" ${a.showSystem ? "checked" : ""} onchange="acState().showSystem = this.checked; acLoadApps()"> Show system apps</label>
+        <label title="System apps are part of Android itself — removing them can break the phone"><input type="checkbox" ${a.hideSystem ? "checked" : ""} onchange="acSetPref('hideSystem', this.checked)"> Don't show system apps</label>
+        <label title="Apps that came with the phone (Samsung, Google, carrier) but Android lists as normal apps. Best guess — anything installed from a file always shows."><input type="checkbox" ${a.hideDefault ? "checked" : ""} onchange="acSetPref('hideDefault', this.checked)"> Don't show default apps <span class="ac-beta">Beta</span></label>
         <button class="btn small ghost" onclick="acRestore()">Restore system app…</button>
         <button class="btn small ghost" onclick="acExport()">Export CSV</button>
         <span style="flex:1"></span>
         <input id="ac-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="acState().filter = this.value; render()">
-        <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length}/${a.apps.length} apps</span>
+        <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length} shown${a.apps.length - acVisible().length ? ` · ${a.apps.length - acVisible().length} hidden` : ""}</span>
       </div>
       <div class="ac-table-wrap"><table class="ac-table">
         <thead><tr><th style="width:34px"><input type="checkbox" ${a.ticket ? "" : "disabled"} ${v.length && v.every(x => a.sel.has(x.pkg)) ? "checked" : ""} onclick="event.stopPropagation(); acSelectAll(this.checked)"></th>
