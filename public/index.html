@@ -827,7 +827,31 @@
   .ac-nm { font-weight: 600; }
   .ac-pk { font: 11.5px ui-monospace, Consolas, monospace; color: var(--text-muted); word-break: break-all; }
   .ac-tag.def { background: #e3effd; color: #1f4f8a; }
-  .ac-beta { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; background: var(--brand-gold); color: #0b1e3d; border-radius: 999px; padding: 0 6px; margin-left: 2px; }
+  .ac-tag.safe { background: #dff5e4; color: #1d6b34; }
+  .ac-opt { display: inline-flex; align-items: center; gap: 4px; }
+  .ac-info { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 700 11px Georgia, serif; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  .ac-info:hover { background: var(--text-secondary); color: var(--surface); }
+  .ac-modal { width: min(460px, 100%); padding: 16px 18px; }
+  .ac-modal h3 { font-size: 16px; margin: 0 0 2px; }
+  .ac-q { font-size: 12.5px; color: var(--text-muted); margin-bottom: 10px; }
+  .ac-cands { display: flex; flex-direction: column; gap: 8px; }
+  .ac-candcard { border: 1.5px solid var(--grid); border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.35; }
+  .ac-candcard b { font-size: 14px; }
+  .ac-yn { display: flex; gap: 8px; margin-top: 8px; }
+  .ac-yn .btn { flex: 1; justify-content: center; }
+  .btn.ac-no { background: var(--surface); border: 1.5px solid var(--text-secondary); color: var(--text-primary); }
+  .btn.ac-no:hover { background: var(--surface-2); }
+  .ac-numrow { display: flex; gap: 6px; } .ac-numrow input { flex: 1; font-size: 15px; padding: 7px 9px; }
+  .ac-mfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 12px; }
+  .ac-safelist { max-height: 52vh; overflow: auto; border: 1px solid var(--grid); border-radius: 8px; margin-top: 8px; }
+  .ac-safelist div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 10px; border-top: 1px solid var(--grid); font-size: 13px; }
+  .ac-safelist div:first-child { border-top: none; }
+  .ac-safelist code { font-size: 11.5px; color: var(--text-muted); }
+  .safe-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0 4px; }
+  .safe-add input { width: 200px; }
+  .ac-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+  .ac-tabs button { border: 1.5px solid var(--grid); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+  .ac-tabs button.on { background: var(--brand-navy); border-color: var(--brand-navy); color: #fff; }
   .ac-free { margin-top: 8px; color: var(--text-primary); line-height: 1.8; }
   .ac-free { white-space: normal; }
   .ac-free-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
@@ -1603,6 +1627,7 @@ function applyRoute() {
   if (state.adminSection === "rs" && !state.rsCheck && !state.rsCheckLoading) setTimeout(runRsCheck, 0);
   if (state.adminSection === "rs") setTimeout(loadKeysInfo, 0);
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
+  if (state.adminSection === "android") setTimeout(() => acLoadSafe().catch(e => showToast(e.message, "error")), 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
 function navigate() {
@@ -2927,6 +2952,7 @@ function assignToMe(ticketId) {
 const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
   { key: "schedule", icon: "📅", label: "Calendar",               desc: "Google Calendar links for the Calendar app" },
+  { key: "android",  icon: "🧹", label: "Android Cleaner",        desc: "The safe apps list" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
@@ -2936,6 +2962,7 @@ function renderAdmin() {
   if (!state.adminSection) return renderAdminMenu();
   if (state.adminSection === "users") return renderAdminUsers();
   if (state.adminSection === "schedule") return renderAdminSchedule();
+  if (state.adminSection === "android") return renderAdminSafe();
   if (state.adminSection === "goals") return renderAdminGoals();
   if (state.adminSection === "auto") return renderAdminAuto();
   if (state.adminSection === "rs") return renderAdminRs();
@@ -4137,13 +4164,14 @@ let acDev = null;            // { serial, shell(cmd) → text, shellBytes(cmd) �
 let acTango = null;
 function acState() {
   return (state.ac ||= { phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "name", sortD: 1, lastIdx: null,
-    filter: "", hideSystem: acPref("hideSystem", true), hideDefault: acPref("hideDefault", true), keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
+    filter: "", showSafe: acPref("showSafe", true), showDefault: acPref("showDefault", true), showSystem: acPref("showSystem", false), keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
 }
 function acPref(k, dflt) { try { const v = localStorage.getItem("lr.ac." + k); return v == null ? dflt : v === "1"; } catch (e) { return dflt; } }
 function acSetPref(k, on) {
   const a = acState(); a[k] = on;
   try { localStorage.setItem("lr.ac." + k, on ? "1" : "0"); } catch (e) {}
-  for (const x of a.apps) if ((on && k === "hideSystem" && x.system) || (on && k === "hideDefault" && x.preloaded)) a.sel.delete(x.pkg);   // hidden = not selected
+  const shown = new Set(acVisible().map(x => x.pkg));
+  for (const p of [...a.sel]) if (!shown.has(p)) a.sel.delete(p);   // hidden = not selected
   render();
 }
 // "Default" apps (Beta): came with the phone but Android lists them as user apps (Samsung / Google / carrier
@@ -4163,6 +4191,20 @@ function acIsPreloaded(x, setupMs) {
   const t = Date.parse(String(x.installed).replace(" ", "T"));
   return !AC_STORE.test(inst) && !!setupMs && Number.isFinite(t) && t - setupMs < 36 * 3600e3;   // put on at first setup, not from a store
 }
+function acTrustedSource(x) {
+  const inst = x.installer && x.installer !== "null" ? x.installer : "";
+  return !inst || AC_STORE.test(inst) || AC_OEM_INSTALLER.test(inst) || AC_RESTORE.test(inst);
+}
+let acSafeLoading = null;
+function acLoadSafe() {
+  return (acSafeLoading ||= api("/android/safe-apps").then(r => { state.acSafe = { apps: r.apps, set: new Set(r.apps.map(x => x.pkg)), custom: r.custom }; acMarkSafe(); acRender(); return r; })
+    .catch(e => { acSafeLoading = null; throw e; }));
+}
+function acMarkSafe() {
+  const set = state.acSafe?.set; if (!set) return;
+  const names = new Map(state.acSafe.apps.map(x => [x.pkg, x.name]));
+  for (const x of acState().apps) { x.safe = set.has(x.pkg) && acTrustedSource(x); if (!x.name && names.has(x.pkg)) x.name = names.get(x.pkg); }
+}
 function acRender() { if (state.tab === "apps" && state.appOpen === "android") { if (safeToRerender()) render(); else pendingRender = true; } }
 function acLog(msg, cls) { const a = acState(); a.log.push({ t: new Date().toLocaleTimeString(), msg, cls }); if (a.log.length > 300) a.log.shift(); acRender(); setTimeout(() => { const el = document.getElementById("ac-log"); if (el) el.scrollTop = 1e9; }, 0); }
 const acFmt = b => { if (b == null || b === 0) return ""; const u = ["B", "KB", "MB", "GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 2 : 0) + " " + u[i]; };
@@ -4170,7 +4212,7 @@ function acLoadTango() {
   return (acTango ||= Promise.all([import("@yume-chan/adb"), import("@yume-chan/adb-daemon-webusb"), import("@yume-chan/adb-credential-web")])
     .catch(e => { acTango = null; throw e; }));
 }
-function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); }
+function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); acLoadSafe().catch(() => {}); }
 
 /* ----- connect ----- */
 const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb).";
@@ -4308,11 +4350,11 @@ async function acFindTicket() {
   a.ticket = null; a.candidates = [];
   a.ticketStep = "lookup"; acRender();
   try {
-    const r = await api(`/android/ticket-for-serial?serial=${encodeURIComponent([...(a.device.imeis || []), a.device.serial].filter(Boolean).join(","))}`);
-    a.candidates = r.tickets || [];
+    const r = await api(`/android/ticket-for-phone?imei=${encodeURIComponent((a.device.imeis || []).join(","))}&serial=${encodeURIComponent(a.device.serial || "")}`);
+    a.candidates = r.tickets || []; a.matchedBy = r.by;
   } catch (e) { acLog(`Ticket lookup: ${e.message}`, "bad"); }
   a.ticketStep = a.candidates.length ? "confirm" : "enter";
-  if (a.candidates.length) acLog(`Found open ticket${a.candidates.length > 1 ? "s" : ""} with this phone's ${a.device.imei ? "IMEI / serial" : "serial"} — confirm below.`);
+  if (a.candidates.length) acLog(`Found open ticket${a.candidates.length > 1 ? "s" : ""} with this phone's ${a.matchedBy === "imei" ? "IMEI" : "serial"}.`);
   acRender();
 }
 function acPickTicket(i) { const a = acState(); a.ticket = a.candidates[i]; a.ticketStep = "ok"; acLog(`Ticket #${a.ticket.num} · ${a.ticket.customer || a.ticket.subject}`, "ok"); acRender(); }
@@ -4324,6 +4366,85 @@ async function acUseTicketNumber() {
   acRender();
 }
 function acChangeTicket() { const a = acState(); a.ticket = null; a.sel.clear(); a.ticketStep = a.candidates.length ? "confirm" : "enter"; acRender(); }
+
+function acTicketPopup(dev) {
+  const a = acState();
+  const by = a.matchedBy === "imei" ? `IMEI ${dev.imei}` : `serial ${dev.serial}`;
+  const look = [dev.imei ? `IMEI ${dev.imei}` : "", `serial ${dev.serial}`].filter(Boolean).join(", then ");
+  let body;
+  if (a.ticketStep === "lookup") body = `<h3>🎫 Finding the ticket…</h3><div class="ac-q">Checking open tickets for ${esc(look)}</div>`;
+  else if (a.ticketStep === "confirm") body = `<h3>🎫 Is this the right ticket?</h3>
+    <div class="ac-q">It has this phone's ${esc(by)}.</div>
+    <div class="ac-cands">${a.candidates.map((t, i) => `<div class="ac-candcard"><b>#${esc(t.num)}</b> · ${esc(t.customer)}<br>${esc(t.subject)} <span class="meter-note">· ${esc(t.status)}</span>
+      <div class="ac-yn"><button class="btn primary" onclick="acPickTicket(${i})">Yes, #${esc(t.num)}</button>${a.candidates.length === 1 ? `<button class="btn ac-no" onclick="acNotThisTicket()">No, different ticket</button>` : ""}</div></div>`).join("")}</div>
+    ${a.candidates.length > 1 ? `<div class="ac-yn"><button class="btn ac-no" onclick="acNotThisTicket()">None of these — type the ticket #</button></div>` : ""}`;
+  else body = `<h3>🎫 Which ticket is this phone for?</h3>
+    <div class="ac-q">${a.candidates.length ? "Type the ticket number." : `No open ticket has ${esc(look.replace(", then ", " or "))} — type the ticket number.`}</div>
+    <div class="ac-numrow"><input id="ac-ticket" data-draft="1" class="admin-input" inputmode="numeric" placeholder="Ticket #" value="${esc(a.ticketDraft)}" oninput="acState().ticketDraft = this.value" onkeydown="if (event.key === 'Enter') acUseTicketNumber()">
+      <button class="btn primary" onclick="acUseTicketNumber()">Use ticket</button></div>
+    ${a.candidates.length ? `<div class="ac-yn"><button class="btn ac-no" onclick="acState().ticketStep = 'confirm'; render()">← Back</button></div>` : ""}`;
+  return `<div class="sc-scrim"><div class="sc-modal ac-modal" role="dialog" aria-modal="true">${body}
+    <div class="ac-mfoot"><span class="meter-note">📱 ${esc(dev.name)}</span><button class="btn small ghost" onclick="acDisconnect()">Disconnect</button></div></div></div>`;
+}
+/* ----- safe apps list (read-only here; admins edit it in Admin Console → Android Cleaner) ----- */
+function acSafeGroups(apps) {
+  const by = {}; for (const x of apps) (by[x.dev] ||= []).push(x);
+  const big = Object.keys(by).filter(d => by[d].length >= 5).sort((x, y) => by[y].length - by[x].length);
+  return { by, tabs: ["All", ...big, ...(Object.keys(by).some(d => !big.includes(d)) ? ["Other"] : [])], big };
+}
+function acSafeFilter(apps, q, tab, big) {
+  q = String(q || "").trim().toLowerCase();
+  return apps.filter(x => (tab === "All" || (tab === "Other" ? !big.includes(x.dev) : x.dev === tab)) && (!q || x.name.toLowerCase().includes(q) || x.pkg.toLowerCase().includes(q) || x.dev.toLowerCase().includes(q)));
+}
+// Admin Console → Android Cleaner: add / remove apps on the safe list (or go back to the built-in list).
+state.safeAdmin = { q: "", tab: "All", pkg: "", name: "", dev: "" };
+async function safeEdit(body) {
+  try { const r = await api("/admin/android-safe", body); state.acSafe = { apps: r.apps, set: new Set(r.apps.map(x => x.pkg)), custom: r.custom }; acSafeLoading = Promise.resolve(r); acMarkSafe(); return true; }
+  catch (e) { showToast(e.message, "error"); return false; }
+  finally { render(); }
+}
+async function safeAdd() {
+  const f = state.safeAdmin;
+  if (await safeEdit({ add: { pkg: f.pkg.trim(), name: f.name.trim(), dev: f.dev.trim() } })) { showToast(`Added ${f.name || f.pkg}`); f.pkg = ""; f.name = ""; render(); }
+}
+function safeRemove(pkg) { safeEdit({ remove: pkg }); }
+function safeReset() { if (confirm("Go back to the built-in safe apps list? Apps you added are removed and ones you removed come back.")) safeEdit({ reset: true }); }
+function renderAdminSafe() {
+  const f = state.safeAdmin, list = state.acSafe?.apps;
+  if (!list) return `<div class="panel">${backCrumb()}<h2>🧹 Android Cleaner — safe apps</h2><div class="meter-note">Loading…</div></div>`;
+  const { tabs, big, by } = acSafeGroups(list), shown = acSafeFilter(list, f.q, tabs.includes(f.tab) ? f.tab : "All", big);
+  return `<div class="panel">
+    ${backCrumb()}
+    <h2>🧹 Android Cleaner — safe apps <span class="meter-note" style="display:inline">${list.length} apps · ${state.acSafe.custom ? "edited" : "built-in list"}</span></h2>
+    <div class="meter-note">Well-known apps from big companies. In the Android Cleaner they're tagged “safe”, and unticking “Show safe apps” hides them. An app only counts as safe when it came from an app store or with the phone — never a copy installed from a file, since malware sometimes borrows a famous app's package name.</div>
+    <div class="safe-add">
+      <input id="safe-pkg" data-draft="1" class="admin-input" placeholder="Package (com.example.app)" value="${esc(f.pkg)}" oninput="state.safeAdmin.pkg = this.value">
+      <input id="safe-name" data-draft="1" class="admin-input" placeholder="App name" value="${esc(f.name)}" oninput="state.safeAdmin.name = this.value">
+      <input id="safe-dev" data-draft="1" class="admin-input" list="safe-devs" placeholder="Company / group" value="${esc(f.dev)}" oninput="state.safeAdmin.dev = this.value">
+      <datalist id="safe-devs">${Object.keys(by).sort().map(d => `<option value="${esc(d)}">`).join("")}</datalist>
+      <button class="btn small primary" onclick="safeAdd()">+ Add</button>
+      <span style="flex:1"></span>
+      ${state.acSafe.custom ? `<button class="btn small ghost" onclick="safeReset()">Reset to built-in list</button>` : ""}
+    </div>
+    <div class="meter-note">Tip: the package name is in the app's Play Store link — <code>play.google.com/store/apps/details?id=<b>com.example.app</b></code> — or in the Android Cleaner list under each app's name.</div>
+    <input id="safe-q" data-draft="1" class="admin-input" style="width:100%;margin-top:10px" type="search" placeholder="Search apps…" value="${esc(f.q)}" oninput="state.safeAdmin.q = this.value; render()">
+    <div class="ac-tabs">${tabs.map(t => `<button class="${(tabs.includes(f.tab) ? f.tab : "All") === t ? "on" : ""}" onclick="state.safeAdmin.tab = ${jsArg(t)}; render()">${esc(t)}${t === "All" ? ` (${list.length})` : t === "Other" ? "" : ` (${by[t].length})`}</button>`).join("")}</div>
+    <div class="ac-safelist" style="max-height:60vh">${shown.map(x => `<div><span>${esc(x.name)} <span class="meter-note">· ${esc(x.dev)}</span></span><span><code>${esc(x.pkg)}</code> <button class="bt-del" onclick="safeRemove(${jsArg(x.pkg)})" title="Remove from the safe list">✕</button></span></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>
+  </div>`;
+}
+function acOpenSafeList() { state.acSafeModal = { q: "", tab: "All" }; acLoadSafe().catch(e => showToast(e.message, "error")); render(); }
+function acSafePopup() {
+  const m = state.acSafeModal, list = state.acSafe?.apps;
+  if (!list) return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal ac-modal">Loading…</div></div>`;
+  const { tabs, big } = acSafeGroups(list), shown = acSafeFilter(list, m.q, m.tab, big);
+  return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal" role="dialog" style="width:min(560px,100%)">
+    <h3>Safe apps list <span class="meter-note">(${list.length})</span></h3>
+    <div class="ac-q">Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file. Unticking “Show safe apps” hides them.${state.currentUser.admin ? " Edit it in Admin Console → Android Cleaner." : ""}</div>
+    <input id="ac-safe-q" data-draft="1" class="admin-input" style="width:100%" type="search" placeholder="Search apps…" value="${esc(m.q)}" oninput="state.acSafeModal.q = this.value; render()">
+    <div class="ac-tabs">${tabs.map(t => `<button class="${m.tab === t ? "on" : ""}" onclick="state.acSafeModal.tab = ${jsArg(t)}; render()">${esc(t)}</button>`).join("")}</div>
+    <div class="ac-safelist">${shown.map(x => `<div><span>${esc(x.name)} <span class="meter-note">· ${esc(x.dev)}</span></span><code>${esc(x.pkg)}</code></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>
+    <div class="sc-mfoot"><button class="btn" onclick="state.acSafeModal = null; render()">Close</button></div></div></div>`;
+}
 
 /* ----- apps ----- */
 function acParsePkgList(out) {
@@ -4390,6 +4511,7 @@ async function acLoadApps() {
     // When the phone was first set up ≈ the oldest install time among user apps (the preloads go on first).
     const setupMs = Math.min(...a.apps.filter(x => !x.system).map(x => Date.parse(String(x.installed).replace(" ", "T"))).filter(Number.isFinite));
     for (const x of a.apps) x.preloaded = acIsPreloaded(x, Number.isFinite(setupMs) ? setupMs : 0);
+    acMarkSafe();
     for (const p of [...a.sel]) if (!pkgs[p]) a.sel.delete(p);
     a.phase = "ready";
     acLog(`Read ${a.apps.length} apps (${a.apps.filter(x => x.system).length} system, ${a.apps.filter(x => x.preloaded).length} default) in ${((performance.now() - t0) / 1000).toFixed(1)}s (sizes from ${Object.keys(disk).length ? "storage stats — can lag a few hours" : "APK files"})`);
@@ -4442,7 +4564,7 @@ function acView() {
   const get = x => a.sortK === "name" ? (x.name || x.pkg) : x[a.sortK];
   return v.sort((x, y) => { let p = get(x), r = get(y); if (typeof p === "string") { p = p.toLowerCase(); r = String(r || "").toLowerCase(); } return (p > r ? 1 : p < r ? -1 : 0) * a.sortD; });
 }
-function acVisible() { const a = acState(); return a.apps.filter(x => !(a.hideSystem && x.system) && !(a.hideDefault && x.preloaded)); }
+function acVisible() { const a = acState(); return a.apps.filter(x => !(!a.showSystem && x.system) && !(!a.showDefault && x.preloaded) && !(!a.showSafe && x.safe)); }
 function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; render(); }
 function acRowClick(e, n) {
   const a = acState();
@@ -4522,21 +4644,11 @@ function renderAndroidCleaner() {
   const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
   const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
   let ticket = "";
-  if (dev) {
-    const ids = [dev.imei ? `IMEI ${dev.imei}` : "", `serial ${dev.serial}`].filter(Boolean).join(" or ");
-    if (a.ticketStep === "lookup") ticket = `<div class="ac-ticket">Looking for an open ticket with ${esc(ids)}…</div>`;
-    else if (a.ticketStep === "confirm") ticket = `<div class="ac-ticket need"><b>🎫 Is this the right ticket?</b> <span class="meter-note">(it has this phone's ${dev.imei ? "IMEI or serial" : "serial"})</span>
-      ${a.candidates.map((t, i) => `<div class="ac-cand"><span><b>#${esc(t.num)}</b> · ${esc(t.customer)} · ${esc(t.subject)} <span class="meter-note">${esc(t.status)}</span></span><button class="btn small primary" onclick="acPickTicket(${i})">Yes, use #${esc(t.num)}</button></div>`).join("")}
-      <button class="btn small ghost" onclick="acNotThisTicket()">No — enter the ticket #</button></div>`;
-    else if (a.ticketStep === "enter") ticket = `<div class="ac-ticket need"><b>🎫 Ticket #</b> <span class="meter-note">${a.candidates.length ? "" : `No open ticket has ${esc(ids)} — `}enter it to start picking apps</span>
-      <span class="ac-tinput"><input id="ac-ticket" data-draft="1" class="admin-input" inputmode="numeric" placeholder="e.g. 22001" value="${esc(a.ticketDraft)}" oninput="acState().ticketDraft = this.value" onkeydown="if (event.key === 'Enter') acUseTicketNumber()">
-      <button class="btn small primary" onclick="acUseTicketNumber()">Use ticket</button></span></div>`;
-    else if (a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
-  }
+  if (dev && a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? '<span class="ac-tag def" title="Came with the phone (best guess)">default</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? '<span class="ac-tag def" title="Came with the phone (best guess)">default</span>' : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
       ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
@@ -4557,8 +4669,9 @@ function renderAndroidCleaner() {
         <button class="btn small" onclick="acLoadApps()" ${a.busy ? "disabled" : ""}>⟳ Refresh</button>
         <button class="btn small ac-danger" onclick="acUninstall()" ${a.sel.size && a.ticket && !a.busy ? "" : "disabled"}>${a.busy ? "Uninstalling…" : "🗑 Uninstall"}</button>
         <label><input type="checkbox" ${a.keepData ? "checked" : ""} onchange="acState().keepData = this.checked"> Keep app data</label>
-        <label title="System apps are part of Android itself — removing them can break the phone"><input type="checkbox" ${a.hideSystem ? "checked" : ""} onchange="acSetPref('hideSystem', this.checked)"> Don't show system apps</label>
-        <label title="Apps that came with the phone (Samsung, Google, carrier) but Android lists as normal apps. Best guess — anything installed from a file always shows."><input type="checkbox" ${a.hideDefault ? "checked" : ""} onchange="acSetPref('hideDefault', this.checked)"> Don't show default apps <span class="ac-beta">Beta</span></label>
+        <span class="ac-opt"><label title="Well-known apps from big companies (Facebook, TikTok, Gmail…) — only when they came from an app store"><input type="checkbox" ${a.showSafe ? "checked" : ""} onchange="acSetPref('showSafe', this.checked)"> Show safe apps (BETA)</label><button type="button" class="ac-info" onclick="acOpenSafeList()" title="See the safe apps list" aria-label="See the safe apps list">i</button></span>
+        <label title="Apps that came with the phone (Samsung, Google, carrier) but Android lists as normal apps. Best guess — anything installed from a file always shows."><input type="checkbox" ${a.showDefault ? "checked" : ""} onchange="acSetPref('showDefault', this.checked)"> Show default apps (BETA)</label>
+        <label title="Part of Android itself — removing them can break the phone"><input type="checkbox" ${a.showSystem ? "checked" : ""} onchange="acSetPref('showSystem', this.checked)"> Show system apps</label>
         <button class="btn small ghost" onclick="acRestore()">Restore system app…</button>
         <button class="btn small ghost" onclick="acExport()">Export CSV</button>
         <span style="flex:1"></span>
@@ -4572,6 +4685,8 @@ function renderAndroidCleaner() {
       </table>${!v.length ? `<div class="meter-note" style="padding:20px;text-align:center">${a.phase === "loading" ? "Reading apps…" : a.apps.length ? "No matches." : "No apps."}</div>` : ""}</div>` : ""}
       ${a.log.length ? `<div class="ac-log" id="ac-log">${a.log.map(l => `<div class="${l.cls || ""}">${esc(l.t)}  ${esc(l.msg)}</div>`).join("")}</div>` : ""}
     </div>
+    ${dev && !a.ticket && a.ticketStep ? acTicketPopup(dev) : ""}
+    ${state.acSafeModal ? acSafePopup() : ""}
     ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
       <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
       <div class="meter-note">The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:</div>

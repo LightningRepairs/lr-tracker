@@ -17,7 +17,7 @@ const keyFor = me => decryptSecret(me.rs_api_key_enc) || undefined;
 import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
-import { ticketsForSerial, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved } from "../../lib/android.mjs";
+import { ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps } from "../../lib/android.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
@@ -63,7 +63,8 @@ export default async (req, context) => {
 
     if (req.method === "GET" && route === "/state") return json(await buildState(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/schedule") return json(await getSchedule(me, { force: url.searchParams.get("refresh") === "1" }));
-    if (req.method === "GET" && route === "/android/ticket-for-serial") return json({ tickets: await ticketsForSerial(url.searchParams.get("serial")) });
+    if (req.method === "GET" && route === "/android/ticket-for-phone") return json(await ticketsForPhone({ imei: url.searchParams.get("imei"), serial: url.searchParams.get("serial") }));
+    if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps());
     if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
     if (req.method === "POST") {
       switch (route) {
@@ -116,6 +117,7 @@ export default async (req, context) => {
           case "/admin/pto-decide":         return json(await decidePto(me, body));
           case "/admin/schedule-cal":       return json(await setScheduleCal(body));
           case "/admin/gcal-robot":         return json(await saveRobot(body));
+          case "/admin/android-safe":       return json(await editSafeApps(body));
         }
       }
     }
