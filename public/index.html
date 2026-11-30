@@ -3232,7 +3232,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-75";
+const APP_BUILD = "52-76";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5285,7 +5285,7 @@ async function icUninstall() {
   render();
 }
 function icBlockedHelp() {
-  return `<div class="ac-free">Open <a href="${IC_BASE}" target="_blank" rel="noopener">the helper's own page</a> → <b>Settings</b> → “Websites allowed to use this app” and add this line, then Save and click Connect iPhone again:
+  return `<div class="ac-free">Open <a href="${IC_BASE}" target="_blank" rel="noopener">the helper's own page</a> → <b>Settings</b> → “Other websites allowed to use this app” and add this line, then Save and click Connect iPhone again (or <a href="${IC_HELPER_URL}" download>download the newest helper</a>, which already allows it):
     <div style="margin:6px 0"><code>${esc(location.origin)}</code></div></div>`;
 }
 function icHelp() {

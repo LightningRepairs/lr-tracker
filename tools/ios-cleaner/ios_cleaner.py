@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode
 
 APP_NAME = "LR iOS Cleaner"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 PORT = 8766
 SCHEME = "lrios"
 FROZEN = getattr(sys, "frozen", False)
@@ -44,6 +44,8 @@ UDID_RE = re.compile(r"^[A-Za-z0-9\-]{8,64}$")
 TICKET_RE = re.compile(r"^\d{1,10}$")
 ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d+)?$")
 
+# The tracker's own addresses — always allowed, whatever Settings says.
+BUILTIN_ORIGINS = {"https://lrtoolkit.netlify.app", "https://lightningrepairs.netlify.app"}
 # Sites allowed for this run only (--allow-origin URL, can repeat). Not saved.
 EXTRA_ORIGINS = set()
 for _i, _a in enumerate(sys.argv):
@@ -72,7 +74,7 @@ DEFAULT_CONFIG = {
     "rs_api_key": "",
     "tech": "",
     "hidden_note": True,
-    "allowed_origins": ["https://lightningrepairs.netlify.app"],
+    "allowed_origins": [],   # extra sites (Settings); the tracker's own addresses are always allowed
 }
 _cfg_lock = threading.Lock()
 
@@ -303,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- helpers
     def allowed_origins(self):
         with _cfg_lock:
-            return set(CONFIG.get("allowed_origins") or []) | EXTRA_ORIGINS
+            return set(CONFIG.get("allowed_origins") or []) | BUILTIN_ORIGINS | EXTRA_ORIGINS
 
     def site_ok(self):
         """The request comes from an allowed website (the tracker)."""
@@ -656,7 +658,7 @@ body.embed header h1{display:none}
   <label>RepairShopr API key <span id="s_keyset"></span></label><input type="password" id="s_key" placeholder="leave blank to keep current" autocomplete="off">
   <label>Tech name (shown on the note)</label><input type="text" id="s_tech">
   <label><input type="checkbox" id="s_hidden"> Post as private note (hidden from customer)</label>
-  <label>Websites allowed to use this app (one per line)</label><textarea id="s_origins" rows="3"></textarea>
+  <label>Other websites allowed to use this app (one per line) — the tracker (lrtoolkit.netlify.app) is always allowed</label><textarea id="s_origins" rows="3"></textarea>
   <div class="row"><button value="cancel">Cancel</button><button id="s_save" class="primary" value="save">Save</button></div>
 </form></dialog>
 
