@@ -275,7 +275,7 @@
   .login-form { text-align: left; }
   .login-form label { display: block; font-size: 12.5px; font-weight: 700; margin: 10px 0 4px; }
   .login-form input { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
-  .login-form input[readonly] { background: var(--surface-2); }
+  .login-fixed { font-size: 15px; padding: 9px 11px; border: 1.5px dashed var(--text-muted); border-radius: 8px; background: var(--grid); color: var(--text-secondary); cursor: not-allowed; user-select: none; overflow-wrap: anywhere; }
   .login-btn { width: 100%; margin-top: 16px; padding: 11px; font-size: 15px; justify-content: center; }
   .login-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
   .login-links { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 12.5px; }
@@ -1717,7 +1717,8 @@ function renderLogin() {
     body = `<h1>Lightning Repairs — Sign in</h1>
       ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your email and password to unlock it.</div>` : ""}
       <form class="login-form" onsubmit="event.preventDefault(); passwordSubmit()">
-        <label>Email</label><input id="login-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(l.username)}" ${l.locked ? "readonly" : ""} oninput="L().username = this.value">
+        <label>Email</label>${l.locked ? `<div class="login-fixed" id="login-user-fixed" title="Set by an admin">🔒 ${esc(l.username)}</div>`
+          : `<input id="login-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(l.username)}" oninput="L().username = this.value">`}
         <label>Password</label><input id="login-pass" data-draft="1" type="password" autocomplete="current-password" value="${esc(l.password)}" oninput="L().password = this.value">
         <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Signing in…" : "Sign in"}</button>
       </form>
@@ -1734,7 +1735,8 @@ function renderLogin() {
     body = `<h1>Welcome, ${esc((l.setupName || "").split(" ")[0])} — set up your sign-in</h1>
       <div class="meter-note" style="margin:-8px 0 4px">4-digit PINs are going away. Pick a password and a 6-digit PIN — this takes 30 seconds, once.</div>
       <form class="login-form" onsubmit="event.preventDefault(); setupSubmit()">
-        <label>Email</label><input id="su-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${l.canSetEmail ? lf("username") : "readonly"}>
+        <label>Email</label>${l.canSetEmail ? `<input id="su-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${lf("username")}>`
+          : `<div class="login-fixed" id="su-user-fixed" title="Set by an admin — only an admin can change it">🔒 ${esc(l.setupEmail)}</div>`}
         <div class="login-hint">${l.canSetEmail ? "Your email address — it's how you sign in." : "This is how you sign in: on new computers, and once a week on each computer."}</div>
         <label>Password</label><input id="su-pass" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password || "")}" ${lf("password")}>
         <div class="login-hint">At least 10 characters.</div>
@@ -3232,7 +3234,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-76";
+const APP_BUILD = "52-77";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
