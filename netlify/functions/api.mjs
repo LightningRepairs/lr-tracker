@@ -2,7 +2,8 @@
 // Secrets live in Netlify environment variables: DATABASE_URL, SESSION_SECRET, RS_API_KEY
 // (optional: RS_SUBDOMAIN, SHOP_TZ).
 import { db } from "../../lib/db.mjs";
-import { signToken, verifyToken } from "../../lib/auth.mjs";
+import { signToken, verifyToken, signSetupToken, verifySetupToken } from "../../lib/auth.mjs";
+import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, SigninError } from "../../lib/signin.mjs";
 import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS } from "../../lib/booktime.mjs";
 import {
@@ -56,7 +57,23 @@ export default async (req, context) => {
   const route = url.pathname.replace(/^\/api/, "").replace(/\/+$/, "") || "/";
   try {
     if (req.method === "GET" && route === "/health") return json(await health(url.searchParams.get("rs") === "1"));
-    if (req.method === "POST" && route === "/login") return json(await login(req, context));
+    // 🔐 sign-in (no session yet)
+    if (route.startsWith("/login")) {
+      await ensureSchema();
+      const who = { ip: context?.ip || req.headers.get("x-nf-client-connection-ip") || "unknown", ua: req.headers.get("user-agent") || "" };
+      if (req.method === "GET" && route === "/login/people") return json(await pinPeople(url.searchParams.get("device")));
+      const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+      if (req.method === "POST" && route === "/login") { const r = await oldPinCheck(b, who); return json({ setupToken: signSetupToken(r.personId), name: r.name }); }
+      if (req.method === "POST" && route === "/login/setup") {
+        const pid = verifySetupToken(b.setupToken);
+        if (!pid) throw new HttpError(401, "Setup timed out — enter your old PIN again");
+        await finishSetup(pid, b, who);
+        return json({ token: signToken(pid), personId: pid });
+      }
+      if (req.method === "POST" && route === "/login/password") { const r = await passwordLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
+      if (req.method === "POST" && route === "/login/pin") { const r = await pinLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
+      throw new HttpError(404, "No such sign-in route");
+    }
 
     await ensureSchema();
     const me = await requireMe(req);
@@ -73,6 +90,8 @@ export default async (req, context) => {
     if (req.method === "POST") {
       switch (route) {
         case "/position":      return json(await setPosition(me, body));
+        case "/me/signin":     return json(await changeOwn(me.id, body));
+        case "/me/first-pin":  return json(await setFirstPin(me.id, body));
         case "/timer":         return json(await timerAction(me, body));
         case "/refurb":        return json(await refurbAction(me, body));
         case "/manual-time":   return json(await manualTime(me, body));
@@ -120,6 +139,7 @@ export default async (req, context) => {
           case "/admin/pin":                return json(await setPin(body));
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
+          case "/admin/credentials":        return json(await adminCredentials(body));
           case "/admin/android-keywords":   return json(await editKeywords(body));
           case "/admin/android-forget":     return json(await forgetRemoved(body.pkg, body.platform));
           case "/admin/consult-search":     return json(await searchProducts(body.q));
@@ -155,7 +175,7 @@ export default async (req, context) => {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
     if (e instanceof RsError) return json({ error: e.message }, 502);
     if (e instanceof ValorError) return json({ error: e.message }, 502);
-    if (e && Number.isInteger(e.status) && e.status >= 400 && e.status < 500) return json({ error: e.message }, e.status);
+    if (e && Number.isInteger(e.status) && e.status >= 400 && e.status < 500) return json({ error: e.message, ...(e.extra || {}) }, e.status);
     console.error(e);
     return json({ error: e.message || "Server error" }, 500);
   }
@@ -169,21 +189,6 @@ async function requireMe(req) {
   const [me] = await db()`select * from people where id = ${pid} and active`;
   if (!me) throw new HttpError(401, "Not logged in");
   return me;
-}
-
-async function login(req, context) {
-  const sql = db();
-  const ip = context?.ip || req.headers.get("x-nf-client-connection-ip") || "unknown";
-  const { pin } = await req.json().catch(() => ({}));
-  const [{ n }] = await sql`select count(*)::int as n from login_attempts where ip = ${ip} and attempted_at > now() - interval '10 minutes'`;
-  if (n >= 8) throw new HttpError(429, "Too many wrong PINs — wait 10 minutes");
-  const [row] = await sql`select verify_pin(${String(pin || "")}) as id`;
-  if (!row?.id) {
-    await sql`insert into login_attempts (ip) values (${ip})`;
-    await sql`delete from login_attempts where attempted_at < now() - interval '1 day'`;
-    throw new HttpError(401, "PIN not recognized");
-  }
-  return { token: signToken(row.id), personId: row.id };
 }
 
 async function health(withRs) {
@@ -552,6 +557,8 @@ async function buildState(me, { force = false } = {}) {
       defaultPosition: (p.positions || []).includes(p.default_position) ? p.default_position : ((p.positions || [])[0] || null),
       rsUserId: p.rs_user_id != null ? Number(p.rs_user_id) : null,
       hasPin: !!p.pin_hash, active: p.active, hasKey: !!p.rs_api_key_enc,
+      ...(me.is_admin ? { username: p.username || "", hasPassword: !!p.password_hash, hasPin6: !!p.pin6_hash, pinLocked: !!p.pin_locked } : {}),
+      ...(p.id === me.id ? { username: p.username || "", hasPassword: !!p.password_hash, hasPin6: !!p.pin6_hash } : {}),
       ...(me.is_admin ? { keyLast4: p.rs_api_key_last4 || null, keyOwner: p.rs_api_key_owner || null } : {}),
     })),
     attendance: attendanceRows.map(a => ({ personId: a.person_id, position: a.position })),

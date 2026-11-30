@@ -269,6 +269,23 @@
     text-align: center;
     box-shadow: 0 20px 60px rgba(0,0,0,0.35);
   }
+  .login-who { display: flex; align-items: center; justify-content: center; gap: 8px; margin: -6px 0 14px; }
+  .login-who .avatar { width: 30px; height: 30px; font-size: 12px; }
+  .login-who select { font-weight: 700; max-width: 220px; }
+  .login-form { text-align: left; }
+  .login-form label { display: block; font-size: 12.5px; font-weight: 700; margin: 10px 0 4px; }
+  .login-form input { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
+  .login-form input[readonly] { background: var(--surface-2); }
+  .login-btn { width: 100%; margin-top: 16px; padding: 11px; font-size: 15px; justify-content: center; }
+  .login-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+  .login-links { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+  .login-links a { color: var(--text-secondary); }
+  .login-lock { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border: 1.5px solid var(--critical); border-radius: 10px; padding: 10px 12px; font-size: 13px; text-align: left; margin-bottom: 4px; line-height: 1.45; }
+  .cred-cell { display: flex; flex-direction: column; gap: 5px; }
+  .cred-row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .pin-state.lockd { color: var(--critical); font-weight: 700; }
+  .my-signin { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 10px; }
+  .my-signin label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; }
   .login-card .brand-row { justify-content: center; margin-bottom: 4px; }
   .login-card h1 { font-size: 15px; margin: 2px 0 18px; color: var(--text-secondary); font-weight: 600; }
   .pin-dots { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
@@ -1299,10 +1316,14 @@ async function api(path, body) {
   } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch (e) {}
-  if (res.status === 401 && path !== "/login") { logout(true); throw new Error("Session expired — log in again"); }
-  if (!res.ok) throw new Error((data && data.error) || (res.status === 502 || res.status === 504
-    ? "The server timed out — try again in a minute"
-    : `Server error (${res.status})`));
+  if (res.status === 401 && !path.startsWith("/login")) { logout(true); throw new Error("Session expired — sign in again"); }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || (res.status === 502 || res.status === 504
+      ? "The server timed out — try again in a minute"
+      : `Server error (${res.status})`));
+    err.data = data; err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -1565,57 +1586,176 @@ document.addEventListener("focusout", () => {
   setTimeout(() => { if (pendingRender && safeToRerender()) render(); }, 0);
 });
 
-/* ============ LOGIN ============ */
-function renderLogin() {
-  const dots = Array.from({length:4}, (_,i) => `<div class="pin-dot ${i < state.pin.length ? "filled":""}"></div>`).join("");
-  const keys = [1,2,3,4,5,6,7,8,9];
-  return `
-    <div class="login-screen">
-      <div class="login-card">
-        <div class="brand-row"><svg class="bolt" viewBox="0 0 24 24" fill="currentColor" style="color:var(--brand-gold)"><path d="M13 2 3 14h7l-1 8 11-14h-7l0-6z"/></svg></div>
-        <h1>Lightning Repairs — Enter your PIN</h1>
-        <div class="pin-dots">${dots}</div>
-        <div class="pin-pad">
-          ${keys.map(k => `<button class="pin-key" onclick="pinPress('${k}')">${k}</button>`).join("")}
-          <button class="pin-key func" onclick="pinClear()">Clear</button>
-          <button class="pin-key" onclick="pinPress('0')">0</button>
-          <button class="pin-key func" onclick="pinBack()">⌫</button>
-        </div>
-        <div class="login-error">${esc(state.loginError)}</div>
-      </div>
-    </div>
-  `;
+/* ============ LOGIN ============
+   🔐 Username + password once per computer per work week; then a 6-digit PIN on that computer.
+   The PIN screen only lists people who signed in with their password HERE this week (newest first; the last one
+   picked is filled in). 3 wrong PINs lock that person's PIN until they sign in with their password.
+   First time: the old 4-digit PIN leads straight to setting a username, password and 6-digit PIN. */
+function deviceToken() {
+  let t = store.get("lr_device");
+  if (!/^[a-f0-9]{64}$/.test(t || "")) { t = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); store.set("lr_device", t); }
+  return t;
 }
-function pinPress(d) {
-  if (state.pin.length >= 4 || state.loggingIn) return;
-  state.pin += d;
-  state.loginError = "";
-  if (state.pin.length === 4) tryLogin();
+const L = () => (state.login ||= { mode: "loading", people: [], who: null, pin: "", err: "", username: "", password: "", locked: false, busy: false, setupToken: null, setupName: "", f: {} });
+async function showLogin(msg) {
+  const l = L();
+  Object.assign(l, { pin: "", err: msg || "", password: "", busy: false, locked: false, f: {} });
+  state.screen = "login"; l.mode = "loading"; render();
+  try { l.people = (await api("/login/people?device=" + deviceToken())).people || []; } catch (e) { l.people = []; l.err ||= e.message; }
+  const last = store.get("lr_last_person");
+  l.who = (l.people.find(p => p.id === last) || l.people[0] || {}).id || null;
+  l.mode = l.people.length ? "pin" : "password";
+  if (l.mode === "pin" && l.people.find(p => p.id === l.who)?.locked) lockedFor(l.who);
   render();
 }
-function pinBack() { state.pin = state.pin.slice(0,-1); render(); }
-function pinClear() { state.pin = ""; state.loginError = ""; render(); }
+function lockedFor(personId, username) {
+  const l = L(), p = l.people.find(x => x.id === personId);
+  Object.assign(l, { mode: "password", locked: true, username: username || p?.username || "", password: "", pin: "" });
+}
+function loginWho(v) {
+  const l = L();
+  if (v === "__else") { Object.assign(l, { mode: "password", locked: false, username: "", password: "", err: "" }); render(); return; }
+  l.who = v; l.pin = ""; l.err = "";
+  if (l.people.find(p => p.id === v)?.locked) lockedFor(v);
+  render();
+}
+function loginMode(m) { const l = L(); Object.assign(l, { mode: m, err: "", pin: "", locked: false, password: "" }); if (m === "password") l.username = ""; render(); }
+const pinLen = () => (L().mode === "oldpin" ? 4 : 6);
+function pinPress(d) {
+  const l = L();
+  if (!["pin", "oldpin"].includes(l.mode) || l.busy || l.pin.length >= pinLen()) return;
+  l.pin += d; l.err = "";
+  if (l.pin.length === pinLen()) (l.mode === "pin" ? pinSubmit() : oldPinSubmit());
+  render();
+}
+function pinBack() { const l = L(); l.pin = l.pin.slice(0, -1); render(); }
+function pinClear() { const l = L(); l.pin = ""; l.err = ""; render(); }
 document.addEventListener("keydown", e => {
-  if (state.screen !== "login") return;
+  if (state.screen !== "login" || !["pin", "oldpin"].includes(L().mode)) return;
+  if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   if (/^[0-9]$/.test(e.key)) pinPress(e.key);
   else if (e.key === "Backspace") pinBack();
 });
-
-async function tryLogin() {
-  state.loggingIn = true;
+async function signedIn(token, personId) {
+  state.token = token; store.set("lr_token", token);
+  if (personId) store.set("lr_last_person", personId);
+  const l = L(); l.pin = ""; l.password = ""; l.f = {};
+  await enterApp();
+}
+async function pinSubmit() {
+  const l = L(); l.busy = true; render();
+  try { const r = await api("/login/pin", { personId: l.who, pin: l.pin, deviceToken: deviceToken() }); await signedIn(r.token, r.personId); }
+  catch (e) {
+    const d = e.data || {};
+    if (d.locked) { lockedFor(l.who, d.username); l.err = ""; const p = l.people.find(x => x.id === l.who); if (p) p.locked = true; }
+    else if (d.needPassword) { Object.assign(l, { mode: "password", locked: false, username: d.username || l.people.find(x => x.id === l.who)?.username || "", password: "" }); l.err = e.message; }
+    else l.err = e.message;
+    setTimeout(() => { l.pin = ""; render(); }, 350);
+  } finally { l.busy = false; render(); }
+}
+async function passwordSubmit() {
+  const l = L(); if (l.busy) return;
+  l.busy = true; l.err = ""; render();
   try {
-    const r = await api("/login", { pin: state.pin });
-    state.token = r.token;
-    store.set("lr_token", r.token);
-    state.pin = "";
-    await enterApp();
-  } catch (e) {
-    state.loginError = e.message;
-    setTimeout(() => { state.pin = ""; render(); }, 500);
-  } finally {
-    state.loggingIn = false;
-    render();
+    const r = await api("/login/password", { username: l.username, password: l.password, deviceToken: deviceToken() });
+    if (r.needPin) { Object.assign(l, { mode: "firstpin", token: r.token, personId: r.personId, password: "", f: {} }); return; }
+    await signedIn(r.token, r.personId);
+  } catch (e) { l.err = e.message; l.password = ""; }
+  finally { l.busy = false; render(); }
+}
+async function firstPinSubmit() {
+  const l = L(), f = l.f;
+  if (f.pin !== f.pin2) { l.err = "The two PINs don't match"; render(); return; }
+  l.busy = true; l.err = ""; render();
+  try {
+    state.token = l.token;
+    await api("/me/first-pin", { pin: f.pin });
+    await signedIn(l.token, l.personId);
+  } catch (e) { l.err = e.message; }
+  finally { l.busy = false; render(); }
+}
+async function oldPinSubmit() {
+  const l = L(); l.busy = true; render();
+  try {
+    const r = await api("/login", { pin: l.pin });
+    Object.assign(l, { mode: "setup", setupToken: r.setupToken, setupName: r.name, f: { username: (r.name || "").split(" ")[0].toLowerCase() } });
+  } catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
+  finally { l.busy = false; render(); }
+}
+async function setupSubmit() {
+  const l = L(), f = l.f;
+  if (f.password !== f.password2) { l.err = "The two passwords don't match"; render(); return; }
+  if (f.pin !== f.pin2) { l.err = "The two PINs don't match"; render(); return; }
+  l.busy = true; l.err = ""; render();
+  try {
+    const r = await api("/login/setup", { setupToken: l.setupToken, username: f.username, password: f.password, pin: f.pin, deviceToken: deviceToken() });
+    await signedIn(r.token, r.personId);
+  } catch (e) { l.err = e.message; }
+  finally { l.busy = false; render(); }
+}
+const BOLT_SVG = `<div class="brand-row"><svg class="bolt" viewBox="0 0 24 24" fill="currentColor" style="color:var(--brand-gold)"><path d="M13 2 3 14h7l-1 8 11-14h-7l0-6z"/></svg></div>`;
+function loginPad(len, pin) {
+  const dots = Array.from({ length: len }, (_, i) => `<div class="pin-dot ${i < pin.length ? "filled" : ""}"></div>`).join("");
+  return `<div class="pin-dots">${dots}</div>
+    <div class="pin-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => `<button class="pin-key" onclick="pinPress('${k}')">${k}</button>`).join("")}
+      <button class="pin-key func" onclick="pinClear()">Clear</button><button class="pin-key" onclick="pinPress('0')">0</button><button class="pin-key func" onclick="pinBack()">⌫</button></div>`;
+}
+const lf = k => `oninput="L().f.${k} = this.value"`;
+function renderLogin() {
+  const l = L();
+  let body;
+  if (l.mode === "loading") body = `<h1>Lightning Repairs</h1><div class="meter-note">Loading…</div>`;
+  else if (l.mode === "pin") {
+    const p = l.people.find(x => x.id === l.who) || l.people[0];
+    body = `<h1>Lightning Repairs — Enter your PIN</h1>
+      <div class="login-who"><span class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</span>
+        <select id="login-who" class="setting-select" onchange="loginWho(this.value); this.blur()">${l.people.map(x => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}${x.locked ? " 🔒" : ""}</option>`).join("")}<option value="__else">Someone else…</option></select></div>
+      ${loginPad(6, l.pin)}
+      <div class="login-error">${esc(l.err)}</div>
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with username &amp; password</a></div>`;
+  } else if (l.mode === "password") {
+    body = `<h1>Lightning Repairs — Sign in</h1>
+      ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your username and password to unlock it.</div>` : ""}
+      <form class="login-form" onsubmit="event.preventDefault(); passwordSubmit()">
+        <label>Username</label><input id="login-user" data-draft="1" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(l.username)}" ${l.locked ? "readonly" : ""} oninput="L().username = this.value">
+        <label>Password</label><input id="login-pass" data-draft="1" type="password" autocomplete="current-password" value="${esc(l.password)}" oninput="L().password = this.value">
+        <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Signing in…" : "Sign in"}</button>
+      </form>
+      <div class="login-error">${esc(l.err)}</div>
+      <div class="login-links">${l.people.length ? `<a href="#" onclick="event.preventDefault(); loginMode('pin')">← Back to PIN</a>` : ""}
+        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a></div>
+      ${l.locked ? `<div class="meter-note" style="margin-top:8px">Forgot your password? Ask Samuel to reset it.</div>` : ""}`;
+  } else if (l.mode === "oldpin") {
+    body = `<h1>First time — enter your old 4-digit PIN</h1>${loginPad(4, l.pin)}
+      <div class="login-error">${esc(l.err)}</div>
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">← Username &amp; password</a></div>`;
+  } else if (l.mode === "setup") {
+    const f = l.f;
+    body = `<h1>Welcome, ${esc((l.setupName || "").split(" ")[0])} — set up your sign-in</h1>
+      <div class="meter-note" style="margin:-8px 0 4px">4-digit PINs are going away. This takes 30 seconds, once.</div>
+      <form class="login-form" onsubmit="event.preventDefault(); setupSubmit()">
+        <label>Username</label><input id="su-user" data-draft="1" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${lf("username")}>
+        <div class="login-hint">You'll use it on new computers, and once a week on each computer.</div>
+        <label>Password</label><input id="su-pass" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password || "")}" ${lf("password")}>
+        <div class="login-hint">At least 10 characters.</div>
+        <label>Password again</label><input id="su-pass2" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password2 || "")}" ${lf("password2")}>
+        <label>New 6-digit PIN</label><input id="su-pin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin || "")}" ${lf("pin")}>
+        <label>PIN again</label><input id="su-pin2" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin2 || "")}" ${lf("pin2")}>
+        <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Saving…" : "Save & sign in"}</button>
+      </form>
+      <div class="login-error">${esc(l.err)}</div>`;
+  } else if (l.mode === "firstpin") {
+    const f = l.f;
+    body = `<h1>Pick your 6-digit PIN</h1>
+      <div class="meter-note" style="margin:-8px 0 4px">For quick sign-in on shop computers (after your password once a week).</div>
+      <form class="login-form" onsubmit="event.preventDefault(); firstPinSubmit()">
+        <label>New 6-digit PIN</label><input id="fp-pin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin || "")}" ${lf("pin")}>
+        <label>PIN again</label><input id="fp-pin2" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin2 || "")}" ${lf("pin2")}>
+        <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Saving…" : "Save & sign in"}</button>
+      </form>
+      <div class="login-error">${esc(l.err)}</div>`;
   }
+  return `<div class="login-screen"><div class="login-card">${BOLT_SVG}${body}</div></div>`;
 }
 
 // After a login (or on page load with a saved session): load data, then position picker or straight in.
@@ -1674,10 +1814,7 @@ function logout(expired) {
   store.set("lr_token", null);
   state.currentUser = null;
   state.position = null;
-  state.pin = "";
-  state.loginError = expired === true ? "Session expired — enter your PIN again" : "";
-  state.screen = "login";
-  render();
+  showLogin(expired === true ? "Session expired — sign in again" : "");
 }
 
 /* ============ ROUTING (browser back/forward) ============ */
@@ -3095,7 +3232,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-72";
+const APP_BUILD = "52-74";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3128,9 +3265,7 @@ function renderAdminUsers() {
         <select class="admin-input" onchange="linkRsUser(${jsArg(p.id)}, this.value)" ${state.rsUsers.length ? "" : "title='RepairShopr users not loaded'"}>${rsOpts(p.rsUserId)}</select>
       </td>
       <td style="white-space:nowrap">
-        <input id="pin-input-${esc(p.id)}" data-draft="1" class="admin-input pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="4 digits" value="${esc(state.pinDrafts[p.id] || "")}" oninput="state.pinDrafts[${jsArg(p.id)}] = this.value">
-        <button class="btn small" onclick="savePin(${jsArg(p.id)})">Set</button>
-        <span class="pin-state ${p.hasPin ? "ok" : ""}">${p.hasPin ? "✓ has PIN" : "no PIN yet"}</span>
+        ${renderSigninCell(p)}
       </td>
       <td style="white-space:nowrap">${renderKeyCell(p)}</td>
       <td style="white-space:nowrap">${p.id === state.me ? "" : `<button class="btn ghost small" onclick="setActive(${jsArg(p.id)}, ${!p.active})">${p.active ? "Deactivate" : "Reactivate"}</button>
@@ -3143,7 +3278,7 @@ function renderAdminUsers() {
       <h2>Users</h2>
       <div class="meter-note" style="margin-bottom:10px;">The RepairShopr link is how the app knows which RS tickets are whose. People are auto-linked when their name matches an RS user exactly.</div>
       <table>
-        <thead><tr><th>Person</th><th>Assigned positions</th><th title="Used on the Team tab when they haven't logged in and picked a role today">Default role</th><th>RepairShopr user</th><th>PIN</th><th>Their RepairShopr API key</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th>Assigned positions</th><th title="Used on the Team tab when they haven't logged in and picked a role today">Default role</th><th>RepairShopr user</th><th>Sign-in</th><th>Their RepairShopr API key</th><th></th></tr></thead>
         <tbody>${peopleRows}</tbody>
       </table>
       <div style="margin-top:14px; display:flex; gap:8px; align-items:center;">
@@ -3267,6 +3402,35 @@ function setDefaultPosition(personId, pos) {
 }
 function linkRsUser(personId, rsUserId) {
   mutate("/admin/person", { id: personId, rsUserId: rsUserId || null }, () => { PEOPLE[personId].rsUserId = rsUserId ? Number(rsUserId) : null; });
+}
+// 🔐 Username / password / PIN for one person (Admin Console → Users).
+state.credDrafts = {};
+function renderSigninCell(p) {
+  const d = (state.credDrafts[p.id] ||= {});
+  const st = p.hasPassword
+    ? `<span class="pin-state ok">✓ password</span> <span class="pin-state ${p.hasPin6 ? "ok" : ""}">${p.hasPin6 ? "✓ PIN" : "no PIN yet"}</span>${p.pinLocked ? ` <span class="pin-state lockd">🔒 PIN locked</span>` : ""}`
+    : `<span class="pin-state">${p.hasPin ? "old 4-digit PIN only — sets up on next sign-in" : "can't sign in yet"}</span>`;
+  return `<div class="cred-cell">
+    <div class="cred-row"><input id="cu-${esc(p.id)}" data-draft="1" class="admin-input" style="width:110px" placeholder="username" value="${esc(d.username ?? p.username ?? "")}" oninput="state.credDrafts[${jsArg(p.id)}].username = this.value">
+      <input id="cp-${esc(p.id)}" data-draft="1" class="admin-input" style="width:130px" type="password" autocomplete="new-password" placeholder="${p.hasPassword ? "new password" : "password"}" value="${esc(d.password || "")}" oninput="state.credDrafts[${jsArg(p.id)}].password = this.value">
+      <button class="btn small" onclick="saveCred(${jsArg(p.id)})">Save</button></div>
+    <div class="cred-row">${st}
+      ${p.pinLocked ? `<button class="btn ghost small" onclick="credAction(${jsArg(p.id)}, { unlock: true }, 'PIN unlocked')">Unlock PIN</button>` : ""}
+      ${p.hasPin6 ? `<button class="btn ghost small" onclick="if (confirm('Clear the PIN for ${esc(p.name.replace(/['"\\]/g, ""))}? They pick a new one after their next password sign-in.')) credAction(${jsArg(p.id)}, { resetPin: true }, 'PIN cleared')">Reset PIN</button>` : ""}
+      ${p.hasPassword ? `<button class="btn ghost small" onclick="credAction(${jsArg(p.id)}, { forgetDevices: true }, 'Every computer will ask for their password again')" title="Every computer asks for their password again">Sign out everywhere</button>` : ""}</div>
+  </div>`;
+}
+async function saveCred(personId) {
+  const d = state.credDrafts[personId] || {}, p = PEOPLE[personId], body = { personId };
+  if (d.username != null && d.username !== (p.username || "")) body.username = d.username;
+  if (d.password) body.password = d.password;
+  if (Object.keys(body).length === 1) { showToast("Nothing to save", "error"); return; }
+  if (await credAction(personId, body, body.password ? "Saved — every computer will ask for the new password" : "Saved")) state.credDrafts[personId] = {};
+  render();
+}
+async function credAction(personId, body, msg) {
+  try { await api("/admin/credentials", { personId, ...body }); showToast(msg); await loadState(); return true; }
+  catch (e) { showToast(e.message, "error"); return false; }
 }
 async function savePin(personId) {
   const pin = (state.pinDrafts[personId] || "").trim();
@@ -4980,6 +5144,8 @@ function acModals(a, dev) {
 const IC_BASE = "http://127.0.0.1:8766";
 const IC_HELPER_URL = "/downloads/LR-iOS-Cleaner.exe";
 const IC_NOHELPER = "The iOS Cleaner helper isn't running on this computer.";
+const IC_BLOCKED = "The iOS Cleaner helper is running, but it doesn't allow this website yet.";
+const IC_ASK = "Chrome may ask to let this site use apps on this device (look under the address bar) — click Allow.";
 const icHttp = {
   async call(path, body) {
     let r;
@@ -4989,8 +5155,13 @@ const icHttp = {
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     return j;
   },
-  async ping() {
-    try { const r = await fetch(IC_BASE + "/api/ping", { cache: "no-store", signal: AbortSignal.timeout(1500) }); return (await r.json()).app === "LR iOS Cleaner"; }
+  async ping(wait = 60000) {
+    try { const r = await fetch(IC_BASE + "/api/ping", { cache: "no-store", signal: AbortSignal.timeout(wait) }); return (await r.json()).app === "LR iOS Cleaner"; }
+    catch (e) { return false; }
+  },
+  // Is something answering at all? (a no-cors request doesn't need the helper to allow this site)
+  async reachable() {
+    try { await fetch(IC_BASE + "/api/ping", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(5000) }); return true; }
     catch (e) { return false; }
   },
   launch() { location.href = "lrios://open?embed=1"; },
@@ -5011,11 +5182,19 @@ async function icConnect() {
   if (a.device || ["connecting", "launch", "auth", "loading"].includes(a.phase)) return;
   const gen = ++icGen; a.error = null; a.phase = "connecting"; acRender();
   try {
-    if (!(await D.ping())) {                  // start the helper (Chrome: "Open LR iOS Cleaner?")
-      a.phase = "launch"; acRender();
+    a.authMsg = IC_ASK; acRender();
+    if (!(await D.ping())) {
+      if (gen !== icGen) return;
+      // Running but this site isn't on its allowed list? Then starting it again won't help.
+      if (D.reachable && await D.reachable()) throw new Error(IC_BLOCKED);
+      a.phase = "launch"; acRender();         // start the helper (Chrome: "Open LR iOS Cleaner?")
       D.launch();
       const until = Date.now() + (D.launchWait || 25000);
-      while (!(await D.ping())) { if (gen !== icGen) return; if (Date.now() > until) throw new Error(IC_NOHELPER); await acSleep(1000); }
+      while (!(await D.ping(3000))) {
+        if (gen !== icGen) return;
+        if (Date.now() > until) throw new Error(D.reachable && await D.reachable() ? IC_BLOCKED : IC_NOHELPER);
+        await acSleep(1000);
+      }
       icLog("iOS Cleaner helper is running.", "ok");
     }
     // Wait (up to 2 minutes) for a plugged-in, unlocked iPhone that trusts this computer.
@@ -5103,6 +5282,10 @@ async function icUninstall() {
   }
   render();
 }
+function icBlockedHelp() {
+  return `<div class="ac-free">Open <a href="${IC_BASE}" target="_blank" rel="noopener">the helper's own page</a> → <b>Settings</b> → “Websites allowed to use this app” and add this line, then Save and click Connect iPhone again:
+    <div style="margin:6px 0"><code>${esc(location.origin)}</code></div></div>`;
+}
 function icHelp() {
   return `<div class="ac-free"><b>One-time setup on this computer:</b>
     <ol class="ic-steps">
@@ -5110,13 +5293,14 @@ function icHelp() {
       <li><a href="${IC_HELPER_URL}" download>Download LR-iOS-Cleaner.exe</a> and run it once. (It sets up the link this page uses to start it.)</li>
       <li>Click <b>Connect iPhone</b> again. Chrome asks to open <b>LR iOS Cleaner</b> — tick <b>Always allow</b> and click <b>Open</b>. If Chrome asks to let this site use apps on this device, click <b>Allow</b>.</li>
     </ol>
+    <div class="meter-note"><b>Helper already open but this still shows?</b> Chrome may be blocking this site from it: click the icon just left of the web address → <b>Site settings</b> → set <b>Local network access</b> (or “Apps on device”) to <b>Allow</b>, then reload this page.</div>
     <div class="meter-note">Already set up? Open LR-iOS-Cleaner.exe yourself, then click Connect iPhone.</div></div>`;
 }
 function renderIosCleaner() {
   const a = icS(), v = acView(), dev = a.device;
   const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
   const waiting = ["connecting", "launch", "auth", "loading"].includes(a.phase);
-  const status = { connecting: "Connecting…", launch: "Starting the iOS Cleaner helper — if Chrome asks, click <b>Open LR iOS Cleaner</b>",
+  const status = { connecting: `Connecting… ${IC_ASK}`, launch: "Starting the iOS Cleaner helper — if Chrome asks, click <b>Open LR iOS Cleaner</b>",
     auth: `📱 ${esc(a.authMsg || "Unlock the iPhone and tap Trust")}`, loading: "Reading apps…" }[a.phase] || "";
   let ticket = "";
   if (dev && a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
@@ -5136,7 +5320,7 @@ function renderIosCleaner() {
              ${waiting ? `<button class="btn" onclick="icDisconnect()">Cancel</button>` : ""}`}
         ${status ? `<span class="ac-status">${status}</span>` : ""}
       </div>
-      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === IC_NOHELPER ? icHelp() : ""}</div>` : ""}
+      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === IC_NOHELPER ? icHelp() : a.error === IC_BLOCKED ? icBlockedHelp() : ""}</div>` : ""}
       ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the iPhone in with a USB cable and unlock it, then click <b>Connect iPhone</b>. Tap <b>Trust</b> on the iPhone if it asks. <a href="#" onclick="event.preventDefault(); icS().showHelp = !icS().showHelp; render()">First time on this computer?</a></div>${a.showHelp ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${icHelp()}</div>` : ""}` : ""}
       ${ticket}
       ${dev ? `<div class="ac-bar">
@@ -5153,7 +5337,7 @@ function renderIosCleaner() {
         <thead><tr><th style="width:34px"><input type="checkbox" ${a.ticket ? "" : "disabled"} ${v.length && v.every(x => a.sel.has(x.pkg)) ? "checked" : ""} onclick="event.stopPropagation(); acSelectAll(this.checked)"></th>
           ${th("i", "#")}${th("name", "App")}${th("version", "Version")}${th("apk", "App", "ac-num")}${th("data", "Documents &amp; Data", "ac-num")}${th("size", "Total", "ac-num")}</tr></thead>
         <tbody>${rows}</tbody>
-      </table>${!v.length ? `<div class="meter-note" style="padding:20px;text-align:center">${a.phase === "loading" ? "Reading apps…" : a.apps.length ? "No matches." : "No apps."}</div>` : ""}</div>` : ""}
+      </table>${!v.length ? `<div class="meter-note" style="padding:20px;text-align:center">${a.phase === "loading" ? "Reading apps…" : a.apps.length ? "No matches." : "No App Store apps on this iPhone. (Apple's own apps can't be removed from a computer.)"}</div>` : ""}</div>` : ""}
       ${a.log.length ? `<div class="ac-log" id="ac-log" data-keep-scroll="ic-log">${a.log.map(l => `<div class="${l.cls || ""}">${esc(l.t)}  ${esc(l.msg)}</div>`).join("")}</div>` : ""}
     </div>
     ${acModals(a, dev)}`;
@@ -5694,7 +5878,30 @@ function renderSettings() {
         </select>
       </div>
     </div>
+    ${renderMySignin()}
   `;
+}
+// 🔐 Change my password / PIN (both need the current password).
+state.mySignin = {};
+function renderMySignin() {
+  const me = PEOPLE[state.me] || {}, f = state.mySignin;
+  return `<div class="panel">
+    <h2>🔐 My sign-in</h2>
+    <div class="meter-note">Username: <b>${esc(me.username || "—")}</b>. Your password is needed once a week on each computer; after that, your 6-digit PIN.</div>
+    <form class="my-signin" onsubmit="event.preventDefault(); saveMySignin()">
+      <label>Current password<input id="ms-cur" data-draft="1" type="password" autocomplete="current-password" class="admin-input" value="${esc(f.current || "")}" oninput="state.mySignin.current = this.value"></label>
+      <label>New password <span class="meter-note" style="display:inline">(optional, 10+ characters)</span><input id="ms-pw" data-draft="1" type="password" autocomplete="new-password" class="admin-input" value="${esc(f.password || "")}" oninput="state.mySignin.password = this.value"></label>
+      <label>New 6-digit PIN <span class="meter-note" style="display:inline">(optional)</span><input id="ms-pin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" class="admin-input" value="${esc(f.pin || "")}" oninput="state.mySignin.pin = this.value"></label>
+      <button class="btn primary small">Save</button>
+    </form>
+  </div>`;
+}
+async function saveMySignin() {
+  const f = state.mySignin;
+  if (!f.password && !f.pin) { showToast("Type a new password or a new PIN", "error"); return; }
+  try { await api("/me/signin", { current: f.current, password: f.password || undefined, pin: f.pin || undefined }); showToast("Saved"); state.mySignin = {}; }
+  catch (e) { showToast(e.message, "error"); }
+  render();
 }
 function setTheme(mode) {
   state.theme = mode;
@@ -5707,10 +5914,10 @@ function setTheme(mode) {
 document.documentElement.setAttribute('data-theme', state.theme);
 render();
 (async () => {
-  if (!state.token) { state.screen = "login"; render(); return; }
+  if (!state.token) { showLogin(); return; }
   try { await enterApp(); }
   catch (e) {
-    if (state.screen !== "login") { state.screen = "login"; state.loginError = e.message; render(); }
+    if (state.screen !== "login") showLogin(e.message);
   }
 })();
 </script>
