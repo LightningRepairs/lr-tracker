@@ -17,6 +17,7 @@ const keyFor = me => decryptSecret(me.rs_api_key_enc) || undefined;
 import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
+import { ticketsForSerial, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved } from "../../lib/android.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
@@ -62,6 +63,8 @@ export default async (req, context) => {
 
     if (req.method === "GET" && route === "/state") return json(await buildState(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/schedule") return json(await getSchedule(me, { force: url.searchParams.get("refresh") === "1" }));
+    if (req.method === "GET" && route === "/android/ticket-for-serial") return json({ tickets: await ticketsForSerial(url.searchParams.get("serial")) });
+    if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
     if (req.method === "POST") {
       switch (route) {
         case "/position":      return json(await setPosition(me, body));
@@ -78,6 +81,8 @@ export default async (req, context) => {
         case "/input/dismiss": return json(await dismissInput(me, body));
         case "/due":           return json(await setDueDate(me, body));
         case "/schedule/calloff":      return json(await callOff(me, body));
+        case "/android/app-info":      return json(await appInfo(body.pkgs));
+        case "/android/cleanup":       return json(await androidCleanup(me, body));
         case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
         case "/schedule/pto":          return json(await requestPto(me, body));
         case "/schedule/pto-cancel":   return json(await cancelPto(me, body));
@@ -748,6 +753,18 @@ async function addNote(me, { ticketId, text }) {
     await invalidate(`comments:${id}`);
   } catch (e) { rsError = e.message; }
   return { ok: true, rsPosted, rsError };
+}
+
+// 🧹 Android Cleaner finished: note on the ticket (under the tech's name, like any app note) + a record.
+async function androidCleanup(me, { ticketId, device, removed, keepData }) {
+  const id = ticketIdOf(ticketId);
+  const list = cleanRemoved(removed);
+  if (!list.length) throw new HttpError(400, "Nothing was removed");
+  const dev = { name: String(device?.name || "").slice(0, 80), model: String(device?.model || "").slice(0, 40), serial: String(device?.serial || "").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 40) };
+  const r = await addNote(me, { ticketId: id, text: cleanupNoteText({ device: dev, removed: list, keepData: !!keepData }) });
+  await db()`insert into android_cleanups (ticket_id, person_id, device, removed, keep_data, note_posted)
+             values (${id}, ${me.id}, ${db().json(dev)}, ${db().json(list)}, ${!!keepData}, ${r.rsPosted})`;
+  return { ok: true, notePosted: r.rsPosted, noteError: r.rsError };
 }
 
 async function assign(me, { ticketId, personId }) {

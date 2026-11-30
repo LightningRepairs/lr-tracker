@@ -11,6 +11,18 @@
 <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png?v=2">
 <link rel="manifest" href="/manifest.webmanifest?v=2">
+<script type="importmap">
+{ "imports": {
+  "@yume-chan/adb": "/vendor/tango/adb/index.js",
+  "@yume-chan/adb-daemon-webusb": "/vendor/tango/adb-daemon-webusb/index.js",
+  "@yume-chan/adb-credential-web": "/vendor/tango/adb-credential-web/index.js",
+  "@yume-chan/async": "/vendor/tango/async/index.js",
+  "@yume-chan/event": "/vendor/tango/event/index.js",
+  "@yume-chan/no-data-view": "/vendor/tango/no-data-view/index.js",
+  "@yume-chan/stream-extra": "/vendor/tango/stream-extra/index.js",
+  "@yume-chan/struct": "/vendor/tango/struct/index.js"
+} }
+</script>
 <style>
   /* Three themes: Light (default), Dark (logo navy), Retro (logo sky blue + yellow).
      Status colors (good/warning/serious/critical) are fixed in every theme. */
@@ -785,6 +797,44 @@
     .sc-grid, .sc-wgrid { grid-template-columns: 34px repeat(6, minmax(0, 1fr)); font-size: 10px; }
     .sc-t { display: none; } .sc-months { margin-left: 0; } .sc-row2 { grid-template-columns: 1fr; }
   }
+  /* ---------- 🧹 Android Cleaner ---------- */
+  .ac-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .ac-head h2 { margin: 0 6px 0 0; }
+  .ac-dev { font-size: 13px; }
+  .ac-status { font-size: 13px; color: var(--text-secondary); }
+  .ac-error { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1.5px solid var(--critical); background: color-mix(in srgb, var(--critical) 10%, var(--surface)); color: var(--critical); font-size: 13px; white-space: pre-wrap; }
+  .ac-ticket { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--grid); background: var(--surface-2); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+  .ac-ticket.need { border: 2px solid var(--brand-gold); }
+  .ac-ticket.ok { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ac-cand { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .ac-tinput { display: flex; gap: 6px; } .ac-tinput input { width: 140px; }
+  .ac-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; font-size: 13px; }
+  .ac-bar label { display: flex; gap: 5px; align-items: center; }
+  .ac-bar #ac-filter { width: 200px; }
+  .btn.ac-danger { background: var(--critical); border-color: var(--critical); color: #fff; }
+  .btn.ac-danger:disabled { opacity: .4; }
+  .ac-table-wrap { max-height: 62vh; overflow: auto; border: 1px solid var(--grid); border-radius: 8px; }
+  .ac-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ac-table th { position: sticky; top: 0; background: var(--surface-2); text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 7px 8px; border-bottom: 1px solid var(--grid); cursor: pointer; white-space: nowrap; user-select: none; z-index: 1; }
+  .ac-table td { padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  .ac-table tbody tr { cursor: pointer; }
+  .ac-table tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .ac-table tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .ac-table tr.locked { cursor: not-allowed; }
+  .ac-app { display: flex; align-items: center; gap: 10px; white-space: normal; }
+  .ac-ico { width: 34px; height: 34px; border-radius: 9px; flex: none; object-fit: cover; }
+  .ac-ltr { display: flex; align-items: center; justify-content: center; background: var(--grid); color: var(--text-secondary); font-weight: 700; font-size: 15px; }
+  .ac-nm { font-weight: 600; }
+  .ac-pk { font: 11.5px ui-monospace, Consolas, monospace; color: var(--text-muted); word-break: break-all; }
+  .ac-tag { font-size: 10.5px; padding: 1px 6px; border-radius: 10px; background: #fff1d6; color: #8a5a00; margin-left: 6px; font-weight: 600; }
+  .ac-num { text-align: right; } .ac-n { color: var(--text-muted); }
+  .ac-dt { color: var(--text-secondary); font-variant-numeric: tabular-nums; } .ac-dt.never { color: var(--text-muted); }
+  .ac-log { margin-top: 10px; height: 130px; overflow: auto; background: #141b26; color: #c9d4e5; font: 12px/1.5 ui-monospace, Consolas, monospace; padding: 8px 12px; border-radius: 8px; white-space: pre-wrap; }
+  .ac-log .ok { color: #6fd39a; } .ac-log .bad { color: #ff8a8a; }
+  .ac-checks { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 4px; font-size: 14px; font-weight: 600; }
+  .ac-checks label { display: flex; gap: 8px; align-items: center; }
+  .ac-checks input { width: 18px; height: 18px; }
+  .sc-modal .btn:disabled { opacity: .45; cursor: not-allowed; }
   .queue-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-bottom: 10px; }
   .queue-head h2 { margin: 0; }
   @media (max-width: 760px) { .queue-head { grid-template-columns: 1fr; justify-items: start; } }
@@ -1354,6 +1404,7 @@ function safeToRerender() {
   const a = document.activeElement;
   if (!a) return true;
   if (a.tagName === "SELECT") return false;
+  if (a.tagName === "INPUT" && ["checkbox", "radio", "button"].includes(a.type)) return true;   // nothing typed in to lose
   if ((a.tagName === "INPUT" || a.tagName === "TEXTAREA") && a.dataset.draft !== "1") return false;
   return true;
 }
@@ -4070,6 +4121,345 @@ function renderAdminSchedule() {
     </div>` : ""}`;
 }
 
+/* ---------- 🧹 Android Cleaner: list a phone's apps over USB (WebUSB, Chrome/Edge) and uninstall them ----------
+   The phone is driven straight from the browser with Tango (public/vendor/tango). The server only finds the
+   ticket for the phone's serial, looks up names/icons on Google Play, and posts the ticket note at the end.
+   Nothing can be selected until the ticket is confirmed. */
+const AC_PKG = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/;
+const AC_DENSITY = { xxxhdpi: 6, xxhdpi: 5, xhdpi: 4, hdpi: 3, mdpi: 2, ldpi: 1 };
+let acDev = null;            // { serial, shell(cmd) → text, shellBytes(cmd) → Uint8Array, close() }
+let acTango = null;
+function acState() {
+  return (state.ac ||= { phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "name", sortD: 1, lastIdx: null,
+    filter: "", showSystem: false, keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
+}
+function acRender() { if (state.tab === "apps" && state.appOpen === "android") { if (safeToRerender()) render(); else pendingRender = true; } }
+function acLog(msg, cls) { const a = acState(); a.log.push({ t: new Date().toLocaleTimeString(), msg, cls }); if (a.log.length > 300) a.log.shift(); acRender(); setTimeout(() => { const el = document.getElementById("ac-log"); if (el) el.scrollTop = 1e9; }, 0); }
+const acFmt = b => { if (b == null || b === 0) return ""; const u = ["B", "KB", "MB", "GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 2 : 0) + " " + u[i]; };
+function acLoadTango() {
+  return (acTango ||= Promise.all([import("@yume-chan/adb"), import("@yume-chan/adb-daemon-webusb"), import("@yume-chan/adb-credential-web")])
+    .catch(e => { acTango = null; throw e; }));
+}
+function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); }
+
+/* ----- connect ----- */
+const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb). Close it — or run  adb kill-server  — then click Connect again.";
+async function acConnect() {
+  const a = acState();
+  a.error = null;
+  try {
+    if (window.__ANDROID_MOCK__) { acDev = window.__ANDROID_MOCK__; }
+    else {
+      if (!navigator.usb) throw new Error("This browser can't talk to phones over USB — use Chrome or Edge.");
+      const [{ Adb, AdbDaemonTransport }, { AdbDaemonWebUsbDeviceManager, AdbDaemonWebUsbDevice }, cred] = await acLoadTango();
+      const M = AdbDaemonWebUsbDeviceManager.BROWSER;
+      const device = await M.requestDevice();   // Chrome's "pick a device" box
+      if (!device) return;
+      a.phase = "connecting"; acRender();
+      let connection;
+      try { connection = await device.connect(); }
+      catch (e) { throw (e instanceof AdbDaemonWebUsbDevice.DeviceBusyError || /busy|claim|NetworkError/i.test(e.name + " " + e.message)) ? new Error(AC_BUSY) : e; }
+      a.phase = "auth"; acRender();               // the phone asks "Allow USB debugging?"
+      const transport = await AdbDaemonTransport.authenticate({ serial: device.serial, connection, credentialStore: new cred.default("LR Tracker") });
+      const adb = new Adb(transport);
+      acDev = { serial: device.serial,
+        shell: cmd => adb.subprocess.noneProtocol.spawnWaitText(cmd),
+        shellBytes: cmd => adb.subprocess.noneProtocol.spawnWait(cmd),
+        close: () => adb.close() };
+      const mine = acDev;
+      adb.disconnected.then(() => { if (acDev === mine) { acDev = null; const s = acState(); s.phase = "idle"; s.device = null; s.apps = []; s.sel.clear(); acLog("Phone disconnected.", "bad"); } });
+    }
+    a.phase = "loading"; acRender();
+    const gp = async k => (await acDev.shell(`getprop ${k}`)).trim();
+    const model = await gp("ro.product.model");
+    let name = (await gp("ro.product.marketname")) || (await gp("ro.config.marketing_name"));
+    if (!name) { const dn = (await acDev.shell("settings get global device_name")).trim(); if (dn && dn !== "null") name = dn; }
+    const serial = acDev.serial || (await gp("ro.serialno"));
+    a.device = { name: name || model || "Android phone", model, serial };
+    acLog(`Connected: ${a.device.name}${model && model !== a.device.name ? ` (${model})` : ""} · serial ${serial}`, "ok");
+    await acFindTicket();
+    await acLoadApps();
+  } catch (e) {
+    a.phase = "error"; a.error = e.message || String(e); acLog(a.error, "bad");
+  }
+  acRender();
+}
+async function acDisconnect() {
+  const d = acDev; acDev = null;
+  try { await d?.close(); } catch (e) {}
+  const a = acState(); a.phase = "idle"; a.device = null; a.apps = []; a.sel.clear(); a.ticket = null; a.ticketStep = null; a.done = null;
+  acLog("Disconnected."); acRender();
+}
+
+/* ----- ticket: required before anything can be selected ----- */
+async function acFindTicket() {
+  const a = acState();
+  a.ticket = null; a.candidates = [];
+  a.ticketStep = "lookup"; acRender();
+  try {
+    const r = await api(`/android/ticket-for-serial?serial=${encodeURIComponent(a.device.serial || "")}`);
+    a.candidates = r.tickets || [];
+  } catch (e) { acLog(`Ticket lookup: ${e.message}`, "bad"); }
+  a.ticketStep = a.candidates.length ? "confirm" : "enter";
+  if (a.candidates.length) acLog(`Found open ticket${a.candidates.length > 1 ? "s" : ""} with this serial — confirm below.`);
+  acRender();
+}
+function acPickTicket(i) { const a = acState(); a.ticket = a.candidates[i]; a.ticketStep = "ok"; acLog(`Ticket #${a.ticket.num} · ${a.ticket.customer || a.ticket.subject}`, "ok"); acRender(); }
+function acNotThisTicket() { const a = acState(); a.ticketStep = "enter"; acRender(); setTimeout(() => document.getElementById("ac-ticket")?.focus(), 0); }
+async function acUseTicketNumber() {
+  const a = acState();
+  try { const r = await api(`/android/ticket?num=${encodeURIComponent(a.ticketDraft)}`); a.ticket = r.ticket; a.ticketStep = "ok"; a.ticketDraft = ""; acLog(`Ticket #${a.ticket.num} · ${a.ticket.customer || a.ticket.subject}`, "ok"); }
+  catch (e) { showToast(e.message, "error"); }
+  acRender();
+}
+function acChangeTicket() { const a = acState(); a.ticket = null; a.sel.clear(); a.ticketStep = a.candidates.length ? "confirm" : "enter"; acRender(); }
+
+/* ----- apps ----- */
+function acParsePkgList(out) {
+  const res = {};
+  for (let line of out.split("\n")) { line = line.trim(); if (!line.startsWith("package:")) continue;
+    const body = line.slice(8), i = body.lastIndexOf("=");
+    if (i >= 0) res[body.slice(i + 1).trim()] = body.slice(0, i).trim(); else res[body.trim()] = ""; }
+  return res;
+}
+function acParseDumpsys(out) {
+  const info = {}; let cur = null;
+  for (const line of out.split("\n")) {
+    const m = /^\s*Package \[([^\]]+)\]/.exec(line);
+    if (m) { cur = (info[m[1]] ||= {}); continue; }
+    if (!cur) continue;
+    const s = line.trim();
+    for (const [key, f] of [["versionName=", "version"], ["firstInstallTime=", "installed"], ["lastUpdateTime=", "updated"]])
+      if (s.startsWith(key) && !(f in cur)) cur[f] = s.slice(key.length).trim();
+  }
+  return info;
+}
+function acParseDiskstats(out) {
+  const arr = {};
+  for (const line of out.split("\n")) for (const k of ["Package Names", "App Sizes", "App Data Sizes", "Cache Sizes"])
+    if (line.startsWith(k + ":")) { try { arr[k] = JSON.parse(line.slice(k.length + 1).trim()); } catch (e) {} }
+  const names = arr["Package Names"]; if (!names) return {};
+  const res = {};
+  names.forEach((n, i) => { res[n] = { app: (arr["App Sizes"] || [])[i] || 0, data: (arr["App Data Sizes"] || [])[i] || 0, cache: (arr["Cache Sizes"] || [])[i] || 0 }; });
+  return res;
+}
+function acParseUsage(out) {
+  const last = {}, re = /package=(\S+)[^\n]*?lastTimeUsed="([^"]+)"(?:[^\n]*?lastTimeVisible="([^"]+)")?/g;
+  let m;
+  while ((m = re.exec(out))) for (const t of [m[2], m[3]]) if (t && /^\d{4}-\d\d-\d\d/.test(t) && !t.startsWith("1970") && t > (last[m[1]] || "")) last[m[1]] = t;
+  return last;
+}
+async function acApkSizes(paths) {
+  const sizes = {}; paths = paths.filter(Boolean);
+  for (let i = 0; i < paths.length; i += 60) {
+    const q = paths.slice(i, i + 60).map(p => `'${p.replace(/'/g, "")}'`).join(" ");
+    for (const line of (await acDev.shell(`stat -c '%s %n' ${q}`)).split("\n")) { const [n, ...rest] = line.trim().split(" "); if (/^\d+$/.test(n)) sizes[rest.join(" ")] = Number(n); }
+  }
+  return sizes;
+}
+async function acLoadApps() {
+  const a = acState();
+  if (!acDev) return;
+  a.phase = "loading"; acRender();
+  const t0 = performance.now();
+  try {
+    const user = acParsePkgList(await acDev.shell("pm list packages -f -3"));
+    const pkgs = { ...user };
+    if (a.showSystem) for (const [k, v] of Object.entries(acParsePkgList(await acDev.shell("pm list packages -f")))) if (!(k in pkgs)) pkgs[k] = v;
+    const [dump, ds, us] = await Promise.all([acDev.shell("dumpsys package packages"), acDev.shell("dumpsys diskstats"), acDev.shell("dumpsys usagestats")]);
+    const meta = acParseDumpsys(dump), disk = acParseDiskstats(ds), used = acParseUsage(us);
+    const fallback = Object.keys(disk).length ? {} : await acApkSizes(Object.values(pkgs));
+    const keep = new Map(a.apps.map(x => [x.pkg, x]));   // keep names/icons we already have
+    a.apps = Object.entries(pkgs).sort((x, y) => x[0].localeCompare(y[0])).map(([pkg, path], i) => {
+      const m = meta[pkg] || {}, d = disk[pkg], old = keep.get(pkg);
+      return { i: i + 1, pkg, path, system: !(pkg in user), version: m.version || "", installed: m.installed || "", updated: m.updated || "", lastUsed: used[pkg] || "",
+        size: d ? d.app + d.data + d.cache : (fallback[path] || 0), apk: d ? d.app : (fallback[path] || 0), data: d ? d.data : null, cache: d ? d.cache : null,
+        name: old?.name || "", icon: old?.icon || null, infoDone: !!old?.infoDone };
+    });
+    for (const p of [...a.sel]) if (!pkgs[p]) a.sel.delete(p);
+    a.phase = "ready";
+    acLog(`Loaded ${a.apps.length} apps in ${((performance.now() - t0) / 1000).toFixed(1)}s (sizes from ${Object.keys(disk).length ? "storage stats — can lag a few hours" : "APK files"})`);
+    acRender();
+    acFetchInfo();
+  } catch (e) { a.phase = "error"; a.error = e.message; acLog(e.message, "bad"); acRender(); }
+}
+let acInfoGen = 0;
+async function acFetchInfo() {
+  const a = acState(), gen = ++acInfoGen;
+  let todo = a.apps.filter(x => !x.infoDone).map(x => x.pkg);
+  for (let round = 0; todo.length && round < 40 && gen === acInfoGen; round++) {
+    let r; try { r = await api("/android/app-info", { pkgs: todo }); } catch (e) { acLog(`Names & icons: ${e.message}`, "bad"); break; }
+    for (const x of a.apps) { const v = r.info[x.pkg]; if (v) { x.name = v.name || ""; x.icon = v.icon || x.icon; x.infoDone = true; } }
+    acRender();
+    if (r.pending.length >= todo.length) break;   // Play didn't answer — try again next time
+    todo = r.pending;
+  }
+  if (gen !== acInfoGen) return;
+  // No icon on Play (system / sideloaded apps): read the launcher icon out of the APK on the phone.
+  const noIcon = a.apps.filter(x => !x.icon && !x.iconTried);
+  const work = async () => { while (noIcon.length && gen === acInfoGen && acDev) { const x = noIcon.shift(); x.iconTried = true; try { const u = await acApkIcon(x.pkg); if (u) { x.icon = u; acRender(); } } catch (e) {} } };
+  await Promise.all([work(), work()]);
+}
+async function acApkIcon(pkg) {
+  if (!AC_PKG.test(pkg)) return null;
+  const paths = (await acDev.shell(`pm path ${pkg}`)).split("\n").filter(l => l.startsWith("package:")).map(l => l.slice(8).trim());
+  const apk = paths.find(p => p.endsWith("base.apk")) || paths[0];
+  if (!apk || apk.includes("'")) return null;
+  let best = null, bestScore = -1;
+  for (const line of (await acDev.shell(`unzip -l '${apk}'`)).split("\n")) {
+    const m = /(res\/(?:mipmap|drawable)[^/\s]*\/[^/\s]*(?:launcher|icon)[^/\s]*\.(?:png|webp))\s*$/i.exec(line);
+    if (!m) continue;
+    const e = m[1], low = e.toLowerCase();
+    if (low.includes("background") || low.includes("monochrome") || e.includes("'")) continue;
+    let score = Math.max(0, ...Object.entries(AC_DENSITY).filter(([k]) => low.includes("-" + k)).map(([, v]) => v)) * 10;
+    score += low.includes("foreground") ? 0 : 3; score += low.includes("round") ? 0 : 1;
+    if (score > bestScore) { best = e; bestScore = score; }
+  }
+  if (!best) return null;
+  const b = await acDev.shellBytes(`unzip -p '${apk}' '${best}'`);
+  const png = b[0] === 0x89 && b[1] === 0x50, webp = b[0] === 0x52 && b[8] === 0x57, jpg = b[0] === 0xff && b[1] === 0xd8;
+  return png || webp || jpg ? URL.createObjectURL(new Blob([b], { type: png ? "image/png" : webp ? "image/webp" : "image/jpeg" })) : null;
+}
+
+/* ----- table ----- */
+function acView() {
+  const a = acState(), q = a.filter.trim().toLowerCase();
+  const v = a.apps.filter(x => !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
+  const get = x => a.sortK === "name" ? (x.name || x.pkg) : x[a.sortK];
+  return v.sort((x, y) => { let p = get(x), r = get(y); if (typeof p === "string") { p = p.toLowerCase(); r = String(r || "").toLowerCase(); } return (p > r ? 1 : p < r ? -1 : 0) * a.sortD; });
+}
+function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; render(); }
+function acRowClick(e, n) {
+  const a = acState();
+  if (!a.ticket) { showToast("Confirm the ticket first — then you can pick apps", "error"); return; }
+  const v = acView();
+  if (e.shiftKey && a.lastIdx != null) { const on = !a.sel.has(v[n].pkg); for (let i = Math.min(a.lastIdx, n); i <= Math.max(a.lastIdx, n); i++) on ? a.sel.add(v[i].pkg) : a.sel.delete(v[i].pkg); }
+  else { const p = v[n].pkg; a.sel.has(p) ? a.sel.delete(p) : a.sel.add(p); }
+  a.lastIdx = n; render();
+}
+function acSelectAll(on) { const a = acState(); if (!a.ticket) return; for (const x of acView()) on ? a.sel.add(x.pkg) : a.sel.delete(x.pkg); render(); }
+function acIcon(x) {
+  const seg = x.name || x.pkg.split(".").filter(s => !["com", "android", "app", "apps", "org", "net"].includes(s)).pop() || x.pkg;
+  const letter = seg[0].toUpperCase();
+  if (x.icon) return `<img class="ac-ico" src="${esc(x.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-l="${esc(letter)}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ac-ico ac-ltr',textContent:this.dataset.l}))">`;
+  return `<div class="ac-ico ac-ltr">${esc(letter)}</div>`;
+}
+
+/* ----- uninstall → note on the ticket → reminder ----- */
+async function acUninstall() {
+  const a = acState();
+  if (!a.ticket || !a.sel.size || a.busy) return;
+  const list = [...a.sel], byPkg = new Map(a.apps.map(x => [x.pkg, x]));
+  const nm = p => { const x = byPkg.get(p); return x && x.name ? `${x.name}  (${p})` : p; };
+  const sys = list.filter(p => byPkg.get(p)?.system);
+  if (!confirm(`Uninstall ${list.length} app${list.length === 1 ? "" : "s"} from ${a.device.name}?\n\n${list.slice(0, 25).map(nm).join("\n")}${list.length > 25 ? "\n…" : ""}` +
+    (sys.length ? `\n\n${sys.length} system app${sys.length === 1 ? "" : "s"} will be removed for the main user (can be restored).` : "") + `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`)) return;
+  a.busy = true; render();
+  const removed = [];
+  for (const p of list) {
+    if (!AC_PKG.test(p)) { acLog(`${p}: invalid package name`, "bad"); continue; }
+    const x = byPkg.get(p);
+    acLog(`Uninstalling ${nm(p)}…`);
+    let out = "";
+    try { out = (await acDev.shell(`pm uninstall ${a.keepData ? "-k " : ""}${x?.system ? "--user 0 " : ""}${p}`)).trim(); } catch (e) { out = e.message; }
+    const ok = /Success/.test(out);
+    acLog(`${nm(p)}: ${out || "no answer"}`, ok ? "ok" : "bad");
+    if (ok) { removed.push({ pkg: p, name: x?.name || "", system: !!x?.system }); a.apps = a.apps.filter(y => y.pkg !== p); a.sel.delete(p); acRender(); }
+  }
+  a.busy = false;
+  if (removed.length) {
+    try {
+      const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: a.keepData });
+      acLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
+    } catch (e) { acLog(`Couldn't post the note to ticket #${a.ticket.num}: ${e.message}`, "bad"); }
+    a.done = { count: removed.length }; a.checks = {};
+  }
+  render();
+}
+async function acRestore() {
+  if (!acDev) return;
+  const p = (prompt("Package name of the system app to restore (e.g. com.samsung.android.app.tips):") || "").trim();
+  if (!p) return;
+  if (!AC_PKG.test(p)) { showToast("That isn't a package name", "error"); return; }
+  const out = (await acDev.shell(`cmd package install-existing ${p}`)).trim();
+  const ok = /installed/i.test(out) && !/fail/i.test(out);
+  acLog(`${p}: ${out}`, ok ? "ok" : "bad");
+  if (ok) acLoadApps();
+}
+function acExport() {
+  const a = acState();
+  const rows = [["name", "package", "system", "version", "size_bytes", "installed", "updated", "last_used"], ...acView().map(x => [x.name, x.pkg, x.system, x.version, x.size, x.installed, x.updated, x.lastUsed])];
+  const csv = rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  el.download = `apps${a.ticket ? "-ticket-" + a.ticket.num : ""}.csv`; el.click();
+}
+const AC_CHECKS = [["tabs", "Delete all browser tabs"], ["cookies", "Reset all browser cookies / settings"], ["routines", "Check for malicious “Routines”"]];
+function acCheck(k, on) { acState().checks[k] = on; render(); }
+function acFinish() { const a = acState(); a.done = null; render(); }
+
+function renderAndroidCleaner() {
+  const a = acState();
+  const usb = !!navigator.usb || !!window.__ANDROID_MOCK__;
+  if (!usb) return `<div class="panel"><h2>🧹 Android Cleaner</h2><div class="meter-note">This app talks to the phone over USB, which only <b>Chrome</b> or <b>Edge</b> on a computer can do. Open the tracker in one of those.</div></div>`;
+  const v = acView(), dev = a.device;
+  const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
+  const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
+  let ticket = "";
+  if (dev) {
+    if (a.ticketStep === "lookup") ticket = `<div class="ac-ticket">Looking for an open ticket with serial <code>${esc(dev.serial)}</code>…</div>`;
+    else if (a.ticketStep === "confirm") ticket = `<div class="ac-ticket need"><b>🎫 Is this the right ticket?</b> <span class="meter-note">(serial ${esc(dev.serial)} is on it)</span>
+      ${a.candidates.map((t, i) => `<div class="ac-cand"><span><b>#${esc(t.num)}</b> · ${esc(t.customer)} · ${esc(t.subject)} <span class="meter-note">${esc(t.status)}</span></span><button class="btn small primary" onclick="acPickTicket(${i})">Yes, use #${esc(t.num)}</button></div>`).join("")}
+      <button class="btn small ghost" onclick="acNotThisTicket()">No — enter the ticket #</button></div>`;
+    else if (a.ticketStep === "enter") ticket = `<div class="ac-ticket need"><b>🎫 Ticket #</b> <span class="meter-note">${a.candidates.length ? "" : `No open ticket has serial ${esc(dev.serial)} — `}enter it to start picking apps</span>
+      <span class="ac-tinput"><input id="ac-ticket" data-draft="1" class="admin-input" inputmode="numeric" placeholder="e.g. 22001" value="${esc(a.ticketDraft)}" oninput="acState().ticketDraft = this.value" onkeydown="if (event.key === 'Enter') acUseTicketNumber()">
+      <button class="btn small primary" onclick="acUseTicketNumber()">Use ticket</button></span></div>`;
+    else if (a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
+  }
+  const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
+  const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})">
+      <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag">system</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td>${esc(x.version)}</td>
+      <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
+      ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
+  return `
+    <div class="panel ac-panel">
+      <div class="ac-head">
+        <h2>🧹 Android Cleaner</h2>
+        ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${esc(dev.serial)}</span></span>
+          <button class="btn small" onclick="acDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
+          : `<button class="btn primary" onclick="acConnect()" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>`}
+        ${status ? `<span class="ac-status">${status}</span>` : ""}
+      </div>
+      ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}</div>` : ""}
+      ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the phone in with <b>USB debugging</b> on (Settings → Developer options), then click <b>Connect phone</b> and pick it in the box Chrome shows.</div>` : ""}
+      ${ticket}
+      ${dev ? `<div class="ac-bar">
+        <button class="btn small" onclick="acLoadApps()" ${a.busy ? "disabled" : ""}>⟳ Refresh</button>
+        <button class="btn small ac-danger" onclick="acUninstall()" ${a.sel.size && a.ticket && !a.busy ? "" : "disabled"}>${a.busy ? "Uninstalling…" : "🗑 Uninstall"}</button>
+        <label><input type="checkbox" ${a.keepData ? "checked" : ""} onchange="acState().keepData = this.checked"> Keep app data</label>
+        <label><input type="checkbox" ${a.showSystem ? "checked" : ""} onchange="acState().showSystem = this.checked; acLoadApps()"> Show system apps</label>
+        <button class="btn small ghost" onclick="acRestore()">Restore system app…</button>
+        <button class="btn small ghost" onclick="acExport()">Export CSV</button>
+        <span style="flex:1"></span>
+        <input id="ac-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="acState().filter = this.value; render()">
+        <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length}/${a.apps.length} apps</span>
+      </div>
+      <div class="ac-table-wrap"><table class="ac-table">
+        <thead><tr><th style="width:34px"><input type="checkbox" ${a.ticket ? "" : "disabled"} ${v.length && v.every(x => a.sel.has(x.pkg)) ? "checked" : ""} onclick="event.stopPropagation(); acSelectAll(this.checked)"></th>
+          ${th("i", "#")}${th("name", "App")}${th("version", "Version")}${th("size", "Size", "ac-num")}${th("installed", "Installed")}${th("updated", "Updated")}${th("lastUsed", "Last used")}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>${!v.length ? `<div class="meter-note" style="padding:20px;text-align:center">${a.phase === "loading" ? "Reading apps…" : a.apps.length ? "No matches." : "No apps."}</div>` : ""}</div>` : ""}
+      ${a.log.length ? `<div class="ac-log" id="ac-log">${a.log.map(l => `<div class="${l.cls || ""}">${esc(l.t)}  ${esc(l.msg)}</div>`).join("")}</div>` : ""}
+    </div>
+    ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
+      <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
+      <div class="meter-note">The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:</div>
+      <div class="ac-checks">${AC_CHECKS.map(([k, label]) => `<label><input type="checkbox" ${a.checks[k] ? "checked" : ""} onchange="acCheck('${k}', this.checked)"> ${esc(label)}</label>`).join("")}</div>
+      <div class="sc-mfoot"><button class="btn primary" onclick="acFinish()" ${AC_CHECKS.every(([k]) => a.checks[k]) ? "" : "disabled title='Tick all three first'"}>Done</button></div>
+    </div></div>` : ""}`;
+}
+
 /* ---------- 💳 Card sales reports (Valor) — Sales / Float / Assistant Manager / Manager, or admins ----------
    No live numbers: pick a reader, click a button, get a PDF pulled from Valor at that moment. */
 const CARD_SALES_ROLES = ["Sales", "Float", "Assistant Manager", "Manager"];
@@ -4237,6 +4627,7 @@ function toggleBell() {
 /* ---------- LR Apps: a home screen of small tools. Everyone sees every app; locked ones are greyed out. ---------- */
 const LR_APPS = [
   { key: "calendar", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
+  { key: "android", name: "Android Cleaner", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
   { key: "cards", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
