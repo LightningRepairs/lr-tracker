@@ -65,8 +65,8 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/state") return json(await buildState(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/schedule") return json(await getSchedule(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/android/ticket-for-phone") return json(await ticketsForPhone({ imei: url.searchParams.get("imei"), serial: url.searchParams.get("serial") }));
-    if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps());
-    if (req.method === "GET" && route === "/android/auto-rules") return json(await autoRules());
+    if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps(url.searchParams.get("platform")));
+    if (req.method === "GET" && route === "/android/auto-rules") return json(await autoRules(url.searchParams.get("platform")));
     if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
     if (req.method === "GET" && route === "/consult/config") return json(await consultConfig());
     if (req.method === "GET" && route === "/consult/open-invoice") return json(await openInvoice(url.searchParams.get("ticketId")));
@@ -121,7 +121,7 @@ export default async (req, context) => {
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
           case "/admin/android-keywords":   return json(await editKeywords(body));
-          case "/admin/android-forget":     return json(await forgetRemoved(body.pkg));
+          case "/admin/android-forget":     return json(await forgetRemoved(body.pkg, body.platform));
           case "/admin/consult-search":     return json(await searchProducts(body.q));
           case "/admin/consult-product":    return json(await setConsultProduct(body));
           case "/admin/pto-decide":         return json(await decidePto(me, body));
@@ -768,23 +768,23 @@ async function addNote(me, { ticketId, text }) {
 }
 
 // 🧹 Android Cleaner finished: note on the ticket (under the tech's name, like any app note) + a record.
-async function androidCleanup(me, { ticketId, device, removed, keepData }) {
+async function androidCleanup(me, { ticketId, device, removed, keepData, platform }) {
   const id = ticketIdOf(ticketId);
-  const list = cleanRemoved(removed);
+  const list = cleanRemoved(removed, platform);
   if (!list.length) throw new HttpError(400, "Nothing was removed");
   const dev = { name: String(device?.name || "").slice(0, 80), model: String(device?.model || "").slice(0, 40), serial: String(device?.serial || "").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 40),
-                imei: String(device?.imei || "").replace(/[^0-9, ]/g, "").slice(0, 40) };
-  await rememberRemoved(list).catch(e => console.error("android_removed", e.message));
-  const r = await addNote(me, { ticketId: id, text: cleanupNoteText({ device: dev, removed: list, keepData: !!keepData }) });
+                imei: String(device?.imei || "").replace(/[^0-9, ]/g, "").slice(0, 40), ios: String(device?.ios || "").replace(/[^0-9.]/g, "").slice(0, 12) };
+  await rememberRemoved(list, platform).catch(e => console.error("android_removed", e.message));
+  const r = await addNote(me, { ticketId: id, text: cleanupNoteText({ device: dev, removed: list, keepData: !!keepData, platform }) });
   await db()`insert into android_cleanups (ticket_id, person_id, device, removed, keep_data, note_posted)
              values (${id}, ${me.id}, ${db().json(dev)}, ${db().json(list)}, ${!!keepData}, ${r.rsPosted})`;
   return { ok: true, notePosted: r.rsPosted, noteError: r.rsError };
 }
 
 // 🧹 "Before you hand it back" checklist → a note listing only the boxes that were ticked (none ticked → no note).
-async function androidChecklist(me, { ticketId, checked }) {
+async function androidChecklist(me, { ticketId, checked, platform }) {
   const id = ticketIdOf(ticketId);
-  const text = checklistNoteText(checked);
+  const text = checklistNoteText(checked, platform);
   if (!text) return { ok: true, notePosted: false, nothing: true };
   const r = await addNote(me, { ticketId: id, text });
   return { ok: true, notePosted: r.rsPosted, noteError: r.rsError };
