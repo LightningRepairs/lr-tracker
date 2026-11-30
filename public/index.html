@@ -847,6 +847,61 @@
   .ac-safelist div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 10px; border-top: 1px solid var(--grid); font-size: 13px; }
   .ac-safelist div:first-child { border-top: none; }
   .ac-safelist code { font-size: 11.5px; color: var(--text-muted); }
+  /* ⏱ Consult Timer */
+  .ct-ticket { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: var(--surface-2); border: var(--panel-border); border-radius: 8px; min-width: 0; }
+  .ct-ticket b { white-space: nowrap; }
+  .ct-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ct-step { margin-bottom: 16px; }
+  .ct-label { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+  .ct-types { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ct-type { display: flex; flex-direction: column; gap: 4px; text-align: left; border: var(--panel-border); background: var(--surface); color: var(--text-primary); border-radius: 10px; padding: 14px 16px; }
+  .ct-type:hover { background: var(--surface-2); }
+  .ct-type.on { background: var(--surface-2); box-shadow: var(--panel-shadow); outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ct-type-name { font-weight: 800; font-size: 15px; }
+  .ct-type-sub { font-size: 12.5px; color: var(--text-secondary); line-height: 1.45; }
+  .ct-big-btn { font-size: 16px; padding: 12px 22px; }
+  .ct-top { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .ct-top .ct-ticket { flex: 1; }
+  .ct-status { font-weight: 700; font-size: 12px; padding: 3px 10px; border: var(--panel-border); border-radius: 999px; background: color-mix(in srgb, var(--good) 22%, var(--surface)); white-space: nowrap; }
+  .ct-paused .ct-status { background: color-mix(in srgb, #f0a000 30%, var(--surface)); }
+  .ct-bigs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .ct-box { border: var(--panel-border); border-radius: 12px; background: var(--surface); padding: 14px 18px 16px; text-align: center; min-width: 0; }
+  .ct-lab { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+  .ct-num { font-size: clamp(52px, 8.5vw, 96px); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin-top: 4px; white-space: nowrap; }
+  .ct-sub { font-size: 13px; color: var(--text-secondary); margin-top: 4px; min-height: 18px; }
+  .ct-money { background: var(--surface-2); }
+  .ct-money.over { background: color-mix(in srgb, var(--critical) 14%, var(--surface)); }
+  .ct-money.over .ct-num { color: var(--critical); }
+  .ct-paused .ct-time .ct-num { color: var(--text-muted); animation: ct-blink 1.2s steps(2, start) infinite; }
+  @keyframes ct-blink { to { visibility: hidden; } }
+  .ct-minbar { margin-bottom: 16px; }
+  .ct-track { height: 12px; border: var(--panel-border); border-radius: 999px; background: var(--surface); overflow: hidden; }
+  .ct-fill { height: 100%; background: var(--brand-blue); transition: width .3s; }
+  .ct-fill.past { background: var(--good); }
+  .ct-mintxt { display: flex; justify-content: space-between; font-size: 12.5px; margin-top: 5px; color: var(--text-secondary); }
+  .ct-controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .ct-discard { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+  .ct-modal .ct-ticket { margin: 6px 0 12px; }
+  .ct-sum { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ct-sum td { padding: 6px 0; border-top: 1px solid var(--grid); }
+  .ct-sum td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 10px; }
+  .ct-sum .ct-total td { font-weight: 800; font-size: 18px; border-top: 2px solid var(--text-primary); }
+  .ct-choice { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .ct-q { font-weight: 700; font-size: 13px; }
+  .ct-choice label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: var(--panel-border); border-radius: 8px; background: var(--surface); cursor: pointer; font-size: 13.5px; }
+  .ct-choice label.on { background: var(--surface-2); }
+  .ct-info { margin-top: 14px; padding: 10px 12px; border: var(--panel-border); border-radius: 8px; font-size: 13px; }
+  .ct-done { text-align: center; padding: 20px 8px; }
+  .ct-done-amt { font-size: 44px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; }
+  .ct-note { white-space: pre-wrap; text-align: left; max-width: 560px; margin: 14px auto 16px; padding: 10px 12px; border: 1px solid var(--grid); border-radius: 8px; background: var(--surface-2); font-size: 12.5px; }
+  .ct-slots { margin-top: 12px; border: 1px solid var(--grid); border-radius: 8px; }
+  .ct-slot { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-top: 1px solid var(--grid); font-size: 13.5px; }
+  .ct-slot:first-child { border-top: none; }
+  .ct-slot-name { width: 150px; flex: none; font-weight: 700; }
+  .ct-results { margin-top: 10px; border: 1px solid var(--grid); border-radius: 8px; max-height: 50vh; overflow: auto; }
+  .ct-res { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
+  .ct-res:first-child { border-top: none; }
+  @media (max-width: 700px) { .ct-bigs, .ct-types { grid-template-columns: 1fr; } .ct-slot-name { width: 110px; } .ct-res { flex-wrap: wrap; } }
   .safe-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0 4px; }
   .safe-add input { width: 200px; }
   .ac-safegroups { margin-top: 10px; }
@@ -1635,6 +1690,7 @@ function applyRoute() {
   if (state.adminSection === "rs") setTimeout(loadKeysInfo, 0);
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
   if (state.adminSection === "android") setTimeout(() => acLoadSafe().catch(e => showToast(e.message, "error")), 0);
+  if (state.adminSection === "consult") setTimeout(ctOpen, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
 function navigate() {
@@ -2960,6 +3016,7 @@ const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
   { key: "schedule", icon: "📅", label: "Calendar",               desc: "Google Calendar links for the Calendar app" },
   { key: "android",  icon: "🧹", label: "Android Cleaner",        desc: "The safe apps list" },
+  { key: "consult",  icon: "⏱", label: "Consult Timer",          desc: "Which RepairShopr products consults bill" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
@@ -2970,6 +3027,7 @@ function renderAdmin() {
   if (state.adminSection === "users") return renderAdminUsers();
   if (state.adminSection === "schedule") return renderAdminSchedule();
   if (state.adminSection === "android") return renderAdminSafe();
+  if (state.adminSection === "consult") return renderAdminConsult();
   if (state.adminSection === "goals") return renderAdminGoals();
   if (state.adminSection === "auto") return renderAdminAuto();
   if (state.adminSection === "rs") return renderAdminRs();
@@ -4890,9 +4948,243 @@ function toggleBell() {
   render();
 }
 /* ---------- LR Apps: a home screen of small tools. Everyone sees every app; locked ones are greyed out. ---------- */
+/* ---------- ⏱ Consult Timer ----------
+   The clock runs here (and survives a page reload: the running consult is kept in this browser for this person).
+   Amount owed: the flat minimum up to 15:00 (or 30:00); after that it runs ONE MINUTE AHEAD of the clock at the
+   per-minute price, climbing several times a second. The bill (whole minutes, rounded up) is always that number
+   or a little less — never more. The server does the billing: invoice line + ticket note. */
+const ctKey = () => "lr.consult." + (state.me || "");
+function ctState() {
+  if (!state.ct || state.ct.me !== state.me) {
+    let run = null;
+    try { run = JSON.parse(localStorage.getItem(ctKey()) || "null"); } catch {}
+    if (run && run.frozen) { run.frozen = false; run.paused = true; run.pausedSince = Date.now(); }   // reloaded mid-billing → back to paused
+    state.ct = { me: state.me, cfg: null, cfgErr: null, ticketDraft: "", ticket: null, pending: null, finding: false, type: null,
+                 run, bill: null, posting: false, done: null, discardAsk: false };
+  }
+  return state.ct;
+}
+function ctSave() { const c = ctState(); try { c.run ? localStorage.setItem(ctKey(), JSON.stringify(c.run)) : localStorage.removeItem(ctKey()); } catch {} }
+async function ctOpen() {
+  const c = ctState();
+  try { c.cfg = await api("/consult/config"); c.cfgErr = null; } catch (e) { c.cfgErr = e.message; }
+  render();
+}
+const ctMoney = n => "$" + (Number(n) || 0).toFixed(2);
+function ctFmt(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function ctActive(r) { return r.activeMs + (!r.paused && !r.frozen ? Date.now() - r.runningSince : 0); }
+function ctPausedMs(r) { return r.pausedMs + (r.paused && !r.frozen ? Date.now() - r.pausedSince : 0); }
+function ctType(k) { return ctState().cfg?.types?.[k]; }
+function ctPrice(slot) { return Number(ctState().cfg?.products?.[slot]?.price) || 0; }
+function ctLive(ms, k) { const t = ctType(k); return ms <= t.min * 60000 ? ctPrice(t.slot) : (ms / 60000 + 1) * ctPrice("perMin"); }
+function ctBillPreview(ms, k) {
+  const t = ctType(k), p = ctState().cfg.products, mins = Math.max(1, Math.ceil(ms / 60000)), over = mins > t.min;
+  const prod = over ? p.perMin : p[t.slot], qty = over ? mins : 1;
+  return { mins, qty, item: prod.name, unit: prod.price, total: Math.round(qty * prod.price * 100) / 100, over };
+}
+function ctOwedSub(ms, k) { const t = ctType(k); return ms <= t.min * 60000 ? `${t.min}-min minimum` : `Past ${t.min} min · ${ctMoney(ctPrice("perMin"))}/min`; }
+
+/* ticket */
+async function ctFind() {
+  const c = ctState();
+  if (!c.ticketDraft.trim() || c.finding) return;
+  c.finding = true; render();
+  try { c.pending = (await api("/android/ticket?num=" + encodeURIComponent(c.ticketDraft.trim()))).ticket; }
+  catch (e) { showToast(e.message, "error"); }
+  finally { c.finding = false; render(); }
+}
+function ctConfirm(yes) { const c = ctState(); if (yes) c.ticket = c.pending; c.pending = null; render(); }
+function ctChangeTicket() { const c = ctState(); c.ticket = null; c.ticketDraft = ""; render(); }
+
+/* clock */
+function ctStart() {
+  const c = ctState();
+  if (!c.ticket || !c.type || !c.cfg?.ready || c.run) return;
+  const now = Date.now();
+  c.run = { id: (crypto.randomUUID ? crypto.randomUUID() : String(now) + Math.random().toString(36).slice(2)), ticket: c.ticket, type: c.type,
+            startedAt: now, runningSince: now, activeMs: 0, pausedMs: 0, pausedSince: 0, paused: false, frozen: false };
+  c.discardAsk = false; ctSave(); render();
+}
+function ctTogglePause() {
+  const r = ctState().run; if (!r || r.frozen) return;
+  const now = Date.now();
+  if (r.paused) { r.pausedMs += now - r.pausedSince; r.paused = false; r.runningSince = now; }
+  else { r.activeMs += now - r.runningSince; r.paused = true; r.pausedSince = now; }
+  ctSave(); render();
+}
+// Stop: freeze both clocks (time spent in the bill popup counts as neither), then ask about the invoice.
+async function ctStop() {
+  const c = ctState(), r = c.run; if (!r || r.frozen) return;
+  const now = Date.now();
+  if (r.paused) r.pausedMs += now - r.pausedSince; else r.activeMs += now - r.runningSince;
+  r.frozen = true; r.stoppedAt = now; ctSave();
+  c.bill = { loading: true, invoice: null, choice: "new", error: null }; render();
+  try { const x = await api("/consult/open-invoice?ticketId=" + encodeURIComponent(r.ticket.id)); c.bill.invoice = x.invoice; c.bill.choice = x.invoice ? "existing" : "new"; }
+  catch (e) { c.bill.error = e.message; }
+  c.bill.loading = false; render();
+}
+function ctBackToTimer() {
+  const c = ctState(), r = c.run; if (!r) return;
+  r.frozen = false; r.paused = false; r.runningSince = Date.now(); c.bill = null; ctSave(); render();
+}
+async function ctPost() {
+  const c = ctState(), r = c.run; if (!r || !c.bill || c.posting) return;
+  c.posting = true; render();
+  try {
+    const res = await api("/consult/bill", { consultId: r.id, ticketId: r.ticket.id, type: r.type, activeMs: r.activeMs, pausedMs: r.pausedMs,
+      startedAt: r.startedAt, stoppedAt: r.stoppedAt, invoiceId: c.bill.choice === "existing" && c.bill.invoice ? c.bill.invoice.id : null });
+    c.done = { ...res, ticket: r.ticket }; c.run = null; c.bill = null; ctSave();
+    if (!res.notePosted) showToast("Billed, but the ticket note didn't post: " + (res.noteError || "unknown error"), "error");
+  } catch (e) { showToast(e.message, "error"); }
+  finally { c.posting = false; render(); }
+}
+function ctDiscard() { const c = ctState(); c.run = null; c.bill = null; c.discardAsk = false; ctSave(); render(); }
+function ctNew() { const c = ctState(); c.done = null; c.ticket = null; c.ticketDraft = ""; c.type = null; render(); }
+
+/* views */
+function ctTicketStrip(t, extra = "") {
+  return `<div class="ct-ticket">🎫 <b>#${esc(t.num)}</b><span class="ct-grow">${esc(t.customer)} · ${esc(t.subject)}</span>${extra}</div>`;
+}
+function renderConsult() {
+  const c = ctState();
+  if (!c.cfg) return `<div class="panel"><h2>⏱ Consult Timer</h2><div class="meter-note">${c.cfgErr ? `<span class="bad-text">${esc(c.cfgErr)}</span>` : "Loading…"}</div></div>`;
+  if (c.done) return renderConsultDone();
+  if (c.run) return renderConsultRunning();
+  const ready = c.cfg.ready;
+  const card = k => { const t = c.cfg.types[k];
+    return `<button type="button" class="ct-type ${c.type === k ? "on" : ""}" onclick="ctState().type = '${k}'; render()">
+      <span class="ct-type-name">${esc(t.name)}</span>
+      <span class="ct-type-sub">${t.min} min or less: <b>${ready ? ctMoney(ctPrice(t.slot)) : "—"}</b> flat<br>Over ${t.min} min: <b>${ready ? ctMoney(ctPrice("perMin")) : "—"}/min</b> for every minute</span>
+    </button>`; };
+  const pend = c.pending ? `<div class="sc-scrim"><div class="sc-modal ac-modal" role="dialog" aria-modal="true">
+      <h3>🎫 Is this the right ticket?</h3>
+      <div class="ac-cands"><div class="ac-candcard"><b>#${esc(c.pending.num)}</b> · ${esc(c.pending.customer)}<br>${esc(c.pending.subject)} <span class="meter-note">· ${esc(c.pending.status)}</span>
+        <div class="ac-yn"><button class="btn primary" onclick="ctConfirm(true)">Yes, #${esc(c.pending.num)}</button><button class="btn ac-no" onclick="ctConfirm(false)">No, different ticket</button></div></div></div>
+    </div></div>` : "";
+  return `<div class="panel ct-panel">
+    <h2>⏱ Consult Timer</h2>
+    ${ready ? "" : `<div class="ac-error">The consult products aren't picked yet. ${state.currentUser?.admin ? `Set them in <a href="#admin/consult">Admin Console → Consult Timer</a>.` : "Ask an admin to set them in Admin Console → Consult Timer."}</div>`}
+    <div class="ct-step"><div class="ct-label">1. Ticket</div>
+      ${c.ticket ? ctTicketStrip(c.ticket, `<button class="btn small ghost" onclick="ctChangeTicket()">Change</button>`)
+        : `<div class="ac-numrow" style="max-width:320px"><input id="ct-ticket" data-draft="1" class="admin-input" inputmode="numeric" placeholder="Ticket #" value="${esc(c.ticketDraft)}"
+             oninput="ctState().ticketDraft = this.value" onkeydown="if (event.key === 'Enter') ctFind()"><button class="btn" onclick="ctFind()" ${c.finding ? "disabled" : ""}>${c.finding ? "Finding…" : "Find"}</button></div>`}
+    </div>
+    <div class="ct-step"><div class="ct-label">2. Consult type</div><div class="ct-types">${Object.keys(c.cfg.types).map(card).join("")}</div></div>
+    <button class="btn primary ct-big-btn" onclick="ctStart()" ${c.ticket && c.type && ready ? "" : "disabled"}>▶ Start consult</button>
+    ${c.ticket && c.type ? "" : `<span class="meter-note" style="display:inline;margin-left:10px">Pick a ticket and a consult type first.</span>`}
+  </div>${pend}`;
+}
+function renderConsultRunning() {
+  const c = ctState(), r = c.run, t = ctType(r.type);
+  if (!t) return `<div class="panel"><h2>⏱ Consult Timer</h2><div class="ac-error">Unknown consult type. <button class="btn small" onclick="ctDiscard()">Discard</button></div></div>`;
+  const a = ctActive(r), minMs = t.min * 60000, pm = ctPausedMs(r);
+  return `<div class="panel ct-panel ${r.paused ? "ct-paused" : ""}">
+    <div class="ct-top">${ctTicketStrip(r.ticket, ` <span class="meter-note">· ${esc(t.name)}</span>`)}<span class="ct-status">${r.frozen ? "Stopped" : r.paused ? "Paused" : "Running"}</span></div>
+    <div class="ct-bigs">
+      <div class="ct-box ct-time"><div class="ct-lab">Time taken</div><div class="ct-num" id="ct-time">${ctFmt(a)}</div><div class="ct-sub" id="ct-tsub">${pm >= 1000 ? `Paused ${ctFmt(pm)} — not billed` : "&nbsp;"}</div></div>
+      <div class="ct-box ct-money ${a > minMs ? "over" : ""}" id="ct-mbox"><div class="ct-lab">Amount owed</div><div class="ct-num" id="ct-money">${ctMoney(ctLive(a, r.type))}</div><div class="ct-sub" id="ct-msub">${ctOwedSub(a, r.type)}</div></div>
+    </div>
+    <div class="ct-minbar"><div class="ct-track"><div class="ct-fill ${a > minMs ? "past" : ""}" id="ct-fill" style="width:${Math.min(100, a / minMs * 100)}%"></div></div>
+      <div class="ct-mintxt"><span id="ct-mintxt">${a > minMs ? `Past the ${t.min}-min minimum — now billing by the minute` : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`}</span><span>${t.min} min</span></div></div>
+    <div class="ct-controls">
+      <button class="btn ct-big-btn" onclick="ctTogglePause()">${r.paused ? "▶ Resume" : "❚❚ Pause"}</button>
+      <button class="btn primary ct-big-btn" onclick="ctStop()">■ Stop &amp; bill</button>
+      <span class="ct-grow"></span>
+      ${c.discardAsk ? `<span class="ct-discard">Discard this consult? Nothing gets billed. <button class="btn small danger-outline" onclick="ctDiscard()">Discard</button><button class="btn small ghost" onclick="ctState().discardAsk = false; render()">Keep</button></span>`
+        : `<button class="btn ghost" onclick="ctState().discardAsk = true; render()">Discard</button>`}
+    </div>
+  </div>${c.bill ? renderConsultBill() : ""}`;
+}
+function renderConsultBill() {
+  const c = ctState(), r = c.run, b = c.bill, t = ctType(r.type), p = ctBillPreview(r.activeMs, r.type);
+  let inv;
+  if (b.loading) inv = `<div class="ct-info">Checking the ticket for an open invoice…</div>`;
+  else if (b.error) inv = `<div class="ac-error">${esc(b.error)}</div>`;
+  else if (b.invoice) inv = `<div class="ct-choice"><div class="ct-q">This ticket already has an open invoice. Use it?</div>
+      <label class="${b.choice === "existing" ? "on" : ""}"><input type="radio" name="ct-inv" ${b.choice === "existing" ? "checked" : ""} onchange="ctState().bill.choice = 'existing'; render()"><span><b>Yes — add to invoice #${esc(b.invoice.number)}</b><br><span class="meter-note">Unpaid · currently ${ctMoney(b.invoice.total)}</span></span></label>
+      <label class="${b.choice === "new" ? "on" : ""}"><input type="radio" name="ct-inv" ${b.choice === "new" ? "checked" : ""} onchange="ctState().bill.choice = 'new'; render()"><span><b>No — make a new invoice</b><br><span class="meter-note">Attached to ticket #${esc(r.ticket.num)}</span></span></label></div>`;
+  else inv = `<div class="ct-info">No open invoice on this ticket — a new one will be made and attached to ticket #${esc(r.ticket.num)}.</div>`;
+  return `<div class="sc-scrim"><div class="sc-modal ct-modal" role="dialog" aria-modal="true">
+    <h3>Bill this consult?</h3>
+    ${ctTicketStrip(r.ticket, ` <span class="meter-note">· ${esc(t.name)}</span>`)}
+    <table class="ct-sum">
+      <tr><td>Consult time</td><td>${ctFmt(r.activeMs)}</td></tr>
+      ${r.pausedMs >= 1000 ? `<tr><td>Paused (not billed)</td><td>${ctFmt(r.pausedMs)}</td></tr>` : ""}
+      <tr><td>Billed minutes <span class="meter-note" style="display:inline">(rounded up)</span></td><td>${p.mins} min</td></tr>
+      <tr><td>${p.qty} × ${esc(p.item)} @ ${ctMoney(p.unit)}${p.over ? "" : ` <span class="meter-note" style="display:inline">(${t.min}-min minimum)</span>`}</td><td>${ctMoney(p.total)}</td></tr>
+      <tr class="ct-total"><td>Total</td><td>${ctMoney(p.total)}</td></tr>
+    </table>
+    ${inv}
+    <div class="meter-note" style="margin-top:10px">A note with these details goes on the ticket under your name (hidden, not emailed).</div>
+    <div class="sc-mfoot"><button class="btn" onclick="ctBackToTimer()" ${c.posting ? "disabled" : ""}>Back to timer</button>
+      <button class="btn primary" onclick="ctPost()" ${b.loading || b.error || c.posting ? "disabled" : ""}>${c.posting ? "Billing…" : `Bill ${ctMoney(p.total)}`}</button></div>
+  </div></div>`;
+}
+function renderConsultDone() {
+  const d = ctState().done;
+  return `<div class="panel ct-panel"><div class="ct-done">
+    <div>✅ Billed to ticket #${esc(d.ticket.num)}</div>
+    <div class="ct-done-amt">${ctMoney(d.total)}</div>
+    <div class="meter-note">${esc(String(d.qty))} × ${esc(d.item || "")} · ${d.newInvoice ? "new invoice" : "invoice"} #${esc(d.invoice.number)} · ${d.notePosted ? "note posted" : `<span class="bad-text">note NOT posted</span>`}</div>
+    <pre class="ct-note">${esc(d.note)}</pre>
+    <button class="btn primary" onclick="ctNew()">Start another consult</button>
+  </div></div>`;
+}
+// Fast ticker: only touches the numbers (no full re-render), ~20×/sec while a consult is running on screen.
+setInterval(() => {
+  if (state.tab !== "apps" || state.appOpen !== "consult" || !state.ct?.run || state.ct.run.frozen || !state.ct.cfg) return;
+  const r = state.ct.run, t = ctType(r.type); if (!t) return;
+  const a = ctActive(r), minMs = t.min * 60000, pm = ctPausedMs(r);
+  const set = (id, v) => { const e = document.getElementById(id); if (e && e.innerHTML !== v) e.innerHTML = v; };
+  set("ct-time", ctFmt(a)); set("ct-money", ctMoney(ctLive(a, r.type))); set("ct-msub", ctOwedSub(a, r.type));
+  set("ct-tsub", pm >= 1000 ? `Paused ${ctFmt(pm)} — not billed` : "&nbsp;");
+  set("ct-mintxt", a > minMs ? `Past the ${t.min}-min minimum — now billing by the minute` : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`);
+  document.getElementById("ct-mbox")?.classList.toggle("over", a > minMs);
+  const f = document.getElementById("ct-fill"); if (f) { f.style.width = Math.min(100, a / minMs * 100) + "%"; f.classList.toggle("past", a > minMs); }
+}, 50);
+
+/* Admin Console → Consult Timer: pick the three RepairShopr products. */
+state.consultAdmin = { q: "", results: null, searching: false };
+async function consultAdminSearch() {
+  const f = state.consultAdmin; if (f.q.trim().length < 2 || f.searching) return;
+  f.searching = true; render();
+  try { f.results = (await api("/admin/consult-search", { q: f.q.trim() })).products; } catch (e) { showToast(e.message, "error"); }
+  finally { f.searching = false; render(); }
+}
+async function consultAdminPick(slot, productId) {
+  try { ctState().cfg = await api("/admin/consult-product", { slot, productId }); showToast(productId == null ? "Cleared" : "Saved"); }
+  catch (e) { showToast(e.message, "error"); }
+  render();
+}
+function renderAdminConsult() {
+  const c = ctState(), f = state.consultAdmin;
+  if (!c.cfg) return `<div class="panel">${backCrumb()}<h2>⏱ Consult Timer — products</h2><div class="meter-note">${c.cfgErr ? esc(c.cfgErr) : "Loading…"}</div></div>`;
+  const slots = c.cfg.slots, prods = c.cfg.products;
+  const rows = Object.keys(slots).map(s => { const p = prods[s];
+    return `<div class="ct-slot"><span class="ct-slot-name">${esc(slots[s])}</span>
+      <span class="ct-grow">${p ? (p.error ? `<span class="bad-text">${esc(p.error)}</span>` : `<b>${esc(p.name)}</b> <span class="meter-note" style="display:inline">${p.sku ? `· ${esc(p.sku)} ` : ""}· ${ctMoney(p.price)}</span>`) : `<span class="meter-note" style="display:inline">Not set</span>`}</span>
+      ${p ? `<button class="bt-del" title="Clear" onclick="consultAdminPick('${s}', null)">✕</button>` : ""}</div>`; }).join("");
+  const res = f.results == null ? "" : f.results.length ? `<div class="ct-results">${f.results.map(p => `<div class="ct-res"><span class="ct-grow"><b>${esc(p.name)}</b> <span class="meter-note" style="display:inline">${p.sku ? `${esc(p.sku)} · ` : ""}${ctMoney(p.price)}</span></span>
+      ${Object.keys(slots).map(s => `<button class="btn small" onclick="consultAdminPick('${s}', ${Number(p.id)})">${s === "perMin" ? "Per minute" : s === "min15" ? "15-min" : "30-min"}</button>`).join("")}</div>`).join("")}</div>`
+    : `<div class="meter-note">No products match.</div>`;
+  return `<div class="panel">
+    ${backCrumb()}
+    <h2>⏱ Consult Timer — products</h2>
+    <div class="meter-note">Consults bill these RepairShopr products. Up to the minimum: 1 × the 15-min (or 30-min) product. Over it: total minutes (rounded up) × the by-the-minute product. Prices come from RepairShopr — change them there.</div>
+    <div class="ct-slots">${rows}</div>
+    <div class="ac-numrow" style="margin-top:14px;max-width:520px"><input id="ct-psearch" data-draft="1" class="admin-input" type="search" placeholder="Search RepairShopr products (name or SKU)…" value="${esc(f.q)}"
+      oninput="state.consultAdmin.q = this.value" onkeydown="if (event.key === 'Enter') consultAdminSearch()"><button class="btn" onclick="consultAdminSearch()" ${f.searching ? "disabled" : ""}>${f.searching ? "Searching…" : "Search"}</button></div>
+    ${res}
+  </div>`;
+}
+
 const LR_APPS = [
   { key: "calendar", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
   { key: "android", name: "Android Cleaner", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
+  { key: "consult", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
   { key: "cards", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];

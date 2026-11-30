@@ -18,6 +18,7 @@ import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
 import { ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps } from "../../lib/android.mjs";
+import { consultConfig, searchProducts, setConsultProduct, openInvoice, billConsult } from "../../lib/consult.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
@@ -66,6 +67,8 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/android/ticket-for-phone") return json(await ticketsForPhone({ imei: url.searchParams.get("imei"), serial: url.searchParams.get("serial") }));
     if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps());
     if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
+    if (req.method === "GET" && route === "/consult/config") return json(await consultConfig());
+    if (req.method === "GET" && route === "/consult/open-invoice") return json(await openInvoice(url.searchParams.get("ticketId")));
     if (req.method === "POST") {
       switch (route) {
         case "/position":      return json(await setPosition(me, body));
@@ -84,6 +87,7 @@ export default async (req, context) => {
         case "/schedule/calloff":      return json(await callOff(me, body));
         case "/android/app-info":      return json(await appInfo(body.pkgs));
         case "/android/cleanup":       return json(await androidCleanup(me, body));
+        case "/consult/bill":          return json(await billConsult(me, body, { invoiceKey: keyFor(me) }));
         case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
         case "/schedule/pto":          return json(await requestPto(me, body));
         case "/schedule/pto-cancel":   return json(await cancelPto(me, body));
@@ -114,6 +118,8 @@ export default async (req, context) => {
           case "/admin/pin":                return json(await setPin(body));
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
+          case "/admin/consult-search":     return json(await searchProducts(body.q));
+          case "/admin/consult-product":    return json(await setConsultProduct(body));
           case "/admin/pto-decide":         return json(await decidePto(me, body));
           case "/admin/schedule-cal":       return json(await setScheduleCal(body));
           case "/admin/gcal-robot":         return json(await saveRobot(body));
