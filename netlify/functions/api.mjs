@@ -760,7 +760,8 @@ async function androidCleanup(me, { ticketId, device, removed, keepData }) {
   const id = ticketIdOf(ticketId);
   const list = cleanRemoved(removed);
   if (!list.length) throw new HttpError(400, "Nothing was removed");
-  const dev = { name: String(device?.name || "").slice(0, 80), model: String(device?.model || "").slice(0, 40), serial: String(device?.serial || "").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 40) };
+  const dev = { name: String(device?.name || "").slice(0, 80), model: String(device?.model || "").slice(0, 40), serial: String(device?.serial || "").replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 40),
+                imei: String(device?.imei || "").replace(/[^0-9, ]/g, "").slice(0, 40) };
   const r = await addNote(me, { ticketId: id, text: cleanupNoteText({ device: dev, removed: list, keepData: !!keepData }) });
   await db()`insert into android_cleanups (ticket_id, person_id, device, removed, keep_data, note_posted)
              values (${id}, ${me.id}, ${db().json(dev)}, ${db().json(list)}, ${!!keepData}, ${r.rsPosted})`;

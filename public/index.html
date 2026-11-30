@@ -4261,8 +4261,9 @@ async function acConnect(pick = true, quiet = false) {
     let name = (await gp("ro.product.marketname")) || (await gp("ro.config.marketing_name"));
     if (!name) { const dn = (await acDev.shell("settings get global device_name")).trim(); if (dn && dn !== "null") name = dn; }
     const serial = acDev.serial || (await gp("ro.serialno"));
-    a.device = { name: name || model || "Android phone", model, serial };
-    acLog(`Connected: ${a.device.name}${model && model !== a.device.name ? ` (${model})` : ""} · serial ${serial}`, "ok");
+    const imeis = await acReadImeis();
+    a.device = { name: name || model || "Android phone", model, serial, imei: imeis.join(", "), imeis };
+    acLog(`Connected: ${a.device.name}${model && model !== a.device.name ? ` (${model})` : ""} · serial ${serial}${imeis.length ? ` · IMEI ${imeis.join(", ")}` : " · IMEI not readable on this phone"}`, "ok");
     await acFindTicket();
     await acLoadApps();
   } catch (e) {
@@ -4277,17 +4278,41 @@ async function acDisconnect() {
   acLog("Disconnected."); acRender();
 }
 
+/* ----- IMEI: Android hides it from most programs, so try the ways that work on different phones and only
+   keep 15-digit numbers that pass the IMEI check digit (a wrong guess can never show up as an IMEI). ----- */
+function acLuhn(s) { let sum = 0; for (let i = 0; i < s.length; i++) { let d = +s[s.length - 1 - i]; if (i % 2) { d *= 2; if (d > 9) d -= 9; } sum += d; } return sum % 10 === 0; }
+function acImeisIn(text) {
+  // "service call" answers look like:  0x00000000: 00000000 0000000f 00350033 …  '........3.5.1.2.'
+  const quoted = [...String(text).matchAll(/'([^']*)'/g)].map(m => m[1]).join("").replace(/\./g, "");
+  return [...new Set([...`${quoted} ${text}`.matchAll(/(?<!\d)(\d{15})(?!\d)/g)].map(m => m[1]).filter(acLuhn))];
+}
+async function acReadImeis() {
+  const found = new Set();
+  const tries = [
+    "service call iphonesubinfo 1 s16 com.android.shell",                       // getDeviceId (works on many phones)
+    "service call iphonesubinfo 4 i32 0 s16 com.android.shell s16 null",        // getDeviceIdForPhone, SIM slot 1
+    "service call iphonesubinfo 4 i32 1 s16 com.android.shell s16 null",        //   … SIM slot 2
+    "service call iphonesubinfo 3 i32 0 s16 com.android.shell s16 null",
+    "getprop ril.imei", "getprop persist.radio.imei", "getprop ro.ril.oem.imei",
+  ];
+  for (const cmd of tries) {
+    if (found.size >= 2) break;
+    try { for (const i of acImeisIn(await acDev.shell(cmd))) found.add(i); } catch (e) {}
+  }
+  return [...found];
+}
+
 /* ----- ticket: required before anything can be selected ----- */
 async function acFindTicket() {
   const a = acState();
   a.ticket = null; a.candidates = [];
   a.ticketStep = "lookup"; acRender();
   try {
-    const r = await api(`/android/ticket-for-serial?serial=${encodeURIComponent(a.device.serial || "")}`);
+    const r = await api(`/android/ticket-for-serial?serial=${encodeURIComponent([...(a.device.imeis || []), a.device.serial].filter(Boolean).join(","))}`);
     a.candidates = r.tickets || [];
   } catch (e) { acLog(`Ticket lookup: ${e.message}`, "bad"); }
   a.ticketStep = a.candidates.length ? "confirm" : "enter";
-  if (a.candidates.length) acLog(`Found open ticket${a.candidates.length > 1 ? "s" : ""} with this serial — confirm below.`);
+  if (a.candidates.length) acLog(`Found open ticket${a.candidates.length > 1 ? "s" : ""} with this phone's ${a.device.imei ? "IMEI / serial" : "serial"} — confirm below.`);
   acRender();
 }
 function acPickTicket(i) { const a = acState(); a.ticket = a.candidates[i]; a.ticketStep = "ok"; acLog(`Ticket #${a.ticket.num} · ${a.ticket.customer || a.ticket.subject}`, "ok"); acRender(); }
@@ -4498,11 +4523,12 @@ function renderAndroidCleaner() {
   const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
   let ticket = "";
   if (dev) {
-    if (a.ticketStep === "lookup") ticket = `<div class="ac-ticket">Looking for an open ticket with serial <code>${esc(dev.serial)}</code>…</div>`;
-    else if (a.ticketStep === "confirm") ticket = `<div class="ac-ticket need"><b>🎫 Is this the right ticket?</b> <span class="meter-note">(serial ${esc(dev.serial)} is on it)</span>
+    const ids = [dev.imei ? `IMEI ${dev.imei}` : "", `serial ${dev.serial}`].filter(Boolean).join(" or ");
+    if (a.ticketStep === "lookup") ticket = `<div class="ac-ticket">Looking for an open ticket with ${esc(ids)}…</div>`;
+    else if (a.ticketStep === "confirm") ticket = `<div class="ac-ticket need"><b>🎫 Is this the right ticket?</b> <span class="meter-note">(it has this phone's ${dev.imei ? "IMEI or serial" : "serial"})</span>
       ${a.candidates.map((t, i) => `<div class="ac-cand"><span><b>#${esc(t.num)}</b> · ${esc(t.customer)} · ${esc(t.subject)} <span class="meter-note">${esc(t.status)}</span></span><button class="btn small primary" onclick="acPickTicket(${i})">Yes, use #${esc(t.num)}</button></div>`).join("")}
       <button class="btn small ghost" onclick="acNotThisTicket()">No — enter the ticket #</button></div>`;
-    else if (a.ticketStep === "enter") ticket = `<div class="ac-ticket need"><b>🎫 Ticket #</b> <span class="meter-note">${a.candidates.length ? "" : `No open ticket has serial ${esc(dev.serial)} — `}enter it to start picking apps</span>
+    else if (a.ticketStep === "enter") ticket = `<div class="ac-ticket need"><b>🎫 Ticket #</b> <span class="meter-note">${a.candidates.length ? "" : `No open ticket has ${esc(ids)} — `}enter it to start picking apps</span>
       <span class="ac-tinput"><input id="ac-ticket" data-draft="1" class="admin-input" inputmode="numeric" placeholder="e.g. 22001" value="${esc(a.ticketDraft)}" oninput="acState().ticketDraft = this.value" onkeydown="if (event.key === 'Enter') acUseTicketNumber()">
       <button class="btn small primary" onclick="acUseTicketNumber()">Use ticket</button></span></div>`;
     else if (a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
@@ -4518,7 +4544,7 @@ function renderAndroidCleaner() {
     <div class="panel ac-panel">
       <div class="ac-head">
         <h2>🧹 Android Cleaner</h2>
-        ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${esc(dev.serial)}</span></span>
+        ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${dev.imei ? `IMEI ${esc(dev.imei)} · ` : ""}S/N ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="acDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
           : `<button class="btn primary" onclick="acConnect(true)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>
              ${acLastSerial() || a.phase === "error" ? `<button class="btn" onclick="acConnect(false)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""} title="Connect to the same phone again — no picking">🔄 Reconnect</button>` : ""}`}
