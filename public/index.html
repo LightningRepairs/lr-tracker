@@ -689,6 +689,9 @@
   .book-parts .missing { color: var(--critical); }
   .refurb-label-entry { display: flex; gap: 6px; align-items: center; }
   .refurb-label-entry .refurb-input { width: 110px; }
+  .color-pick { position: relative; display: inline-flex; width: 22px; height: 22px; margin-left: 4px; cursor: pointer; }
+  .color-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: none; padding: 0; }
+  .color-pick span { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); box-shadow: inset 0 0 0 2px var(--surface); }
   .rename-btn { width: 24px; height: 24px; font-size: 12px; margin-left: 6px; opacity: .6; }
   .rename-btn:hover { opacity: 1; }
   /* ---------- 📅 Schedule ---------- */
@@ -732,10 +735,14 @@
   .sc-n { overflow: hidden; text-overflow: ellipsis; }
   .sc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .sc-t { color: var(--text-muted); margin-left: auto; font-variant-numeric: tabular-nums; font-size: 10.5px; flex: none; }
-  .sc-chip.me { border-color: var(--text-secondary); }
+  /* each person's own color (Admin Console → Users) fills their entries */
+  .sc-chip.pc, .sc-block.pc { background: color-mix(in srgb, var(--pc) 24%, var(--surface)); border-color: var(--pc); border-left: 4px solid var(--pc); }
+  .sc-chip.pc.offsite, .sc-block.pc.offsite { background: color-mix(in srgb, var(--pc) 10%, var(--surface)); border-style: dashed; border-left-style: solid; }
+  .sc-chip.pc .sc-t { color: var(--text-secondary); }
+  .sc-chip.me { font-weight: 700; }
   .sc-chip.offsite, .sc-block.offsite { border-style: dashed; background: color-mix(in srgb, #7a5af8 9%, var(--surface)); }
-  .sc-chip.co, .sc-block.co { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border-color: var(--critical); color: var(--critical); }
-  .sc-chip.pto, .sc-block.pto { background: color-mix(in srgb, var(--good) 12%, var(--surface)); border-color: var(--good); color: var(--good-text, #006300); }
+  .sc-chip.pc.co, .sc-block.pc.co, .sc-chip.co, .sc-block.co { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border-color: var(--critical); color: var(--critical); }
+  .sc-chip.pc.pto, .sc-block.pc.pto, .sc-chip.pto, .sc-block.pto { background: color-mix(in srgb, var(--good) 12%, var(--surface)); border-color: var(--good); color: var(--good-text, #006300); }
   .sc-chip.co .sc-n, .sc-chip.pto .sc-n, .sc-block.co b, .sc-block.pto b { text-decoration: line-through; }
   .sc-tag { font-size: 9.5px; font-weight: 800; color: #fff; border-radius: 999px; padding: 0 5px; margin-left: auto; flex: none; }
   .sc-tag.co { background: var(--critical); }
@@ -2912,7 +2919,8 @@ function renderAdminUsers() {
              onkeydown="if (event.key === 'Enter') saveRename(${jsArg(p.id)}); else if (event.key === 'Escape') { state.renameOpen = null; render(); }">
            <button class="btn small primary" onclick="saveRename(${jsArg(p.id)})">Save</button><button class="btn ghost small" onclick="state.renameOpen = null; render()">Cancel</button></div>`
         : `<div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${p.admin ? ' <span class="pin-state">(admin)</span>' : ""}
-           <button class="icon-btn rename-btn" onclick="openRename(${jsArg(p.id)})" title="Change their name (keeps all their history)">✎</button></div>`}</td>
+           <button class="icon-btn rename-btn" onclick="openRename(${jsArg(p.id)})" title="Change their name (keeps all their history)">✎</button>
+           <label class="color-pick" title="Their color — avatar and Calendar entries"><input type="color" value="${esc(hexColor(p.color))}" onchange="setPersonColor(${jsArg(p.id)}, this.value)"><span style="background:${esc(p.color)}"></span></label></div>`}</td>
       <td>${POSITIONS.map(pos => `
         <label class="role-check">
           <input type="checkbox" ${p.positions.includes(pos) ? "checked":""} onchange="toggleRole(${jsArg(p.id)}, ${jsArg(pos)})">
@@ -3072,6 +3080,10 @@ async function savePin(personId) {
   const r = await mutate("/admin/pin", { personId, pin });
   if (r) { state.pinDrafts[personId] = ""; showToast(`PIN set for ${PEOPLE[personId].name}`); render(); }
 }
+// People's colors may be a theme color (var(--s1)…) until someone picks one; the picker needs a hex.
+const THEME_HEX = { "var(--s1)": "#2a78d6", "var(--s2)": "#eb6834", "var(--s3)": "#1baf7a", "var(--s4)": "#eda100", "var(--s5)": "#e87ba4" };
+function hexColor(c) { c = String(c || ""); if (/^#[0-9a-f]{6}$/i.test(c)) return c; if (/^#[0-9a-f]{3}$/i.test(c)) return "#" + [...c.slice(1)].map(x => x + x).join(""); return THEME_HEX[c] || "#888888"; }
+function setPersonColor(personId, color) { mutate("/admin/person", { id: personId, color }, () => { PEOPLE[personId].color = color; }); }
 function openRename(personId) {
   state.renameOpen = personId; state.renameDraft = PEOPLE[personId].name; render();
   const el = document.getElementById(`rename-${personId}`); if (el) { el.focus(); el.select(); }
@@ -3783,7 +3795,7 @@ function schedChip(s) {
   const time = s.allDay ? "All day" : `${fmtHour(s.from)}–${fmtHour(s.to)}`;
   const tail = co ? `<span class="sc-tag co">OFF</span>` : pto ? `<span class="sc-tag pto">PTO</span>` : `<span class="sc-t">${time}</span>`;
   const tip = `${p.name} · ${time}${s.kind === "offsite" ? " · off-site / meeting" : ""}${co ? " · called off" : pto ? ` · PTO${pt.partial ? ` ${fmtClockTime(pt.fromTime)}–${fmtClockTime(pt.toTime)}` : ""}` : ""}`;
-  return `<div class="sc-chip ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""} ${s.pid === state.me ? "me" : ""}" title="${esc(tip)}"><span class="sc-dot" style="background:${esc(p.color)}"></span><span class="sc-n">${s.kind === "offsite" ? "Off-site" : esc(firstName(s.pid))}</span>${tail}</div>`;
+  return `<div class="sc-chip pc ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""} ${s.pid === state.me ? "me" : ""}" style="--pc:${esc(p.color)}" title="${esc(tip)}"><span class="sc-dot" style="background:${esc(p.color)}"></span><span class="sc-n">${s.kind === "offsite" ? "Off-site" : esc(firstName(s.pid))}</span>${tail}</div>`;
 }
 function renderSchedMonth(m) {
   const w = state.sched.window, weeks = Math.round((Date.parse(m.end) - Date.parse(m.start)) / 86400000 + 1) / 7;
@@ -3820,8 +3832,8 @@ function renderSchedWeek(mon) {
     html += `<div class="sc-wcol ${d === w.today ? "today" : ""}" style="height:${hgt}px">${Array.from({ length: h1 - h0 }, (_, k) => `<div class="sc-line" style="top:${k * SCHED_PX}px"></div>`).join("")}`;
     for (const s of items) {
       const p = PEOPLE[s.pid] || { name: s.pid, color: "#888" }, co = schedCalledOff(s.pid, d), pt = schedPto(s.pid, d), pto = !co && schedPtoCovers(pt, s);
-      html += `<div class="sc-block ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""}" title="${esc(`${p.name} · ${fmtHour(s.from)}–${fmtHour(s.to)}${s.kind === "offsite" ? " · off-site / meeting" : ""}${co ? " · called off" : pto ? " · PTO" : ""}`)}"
-        style="top:${(s.from - h0) * SCHED_PX + 1}px;height:${Math.max(18, (s.to - s.from) * SCHED_PX - 3)}px;left:calc(${(100 / n) * s._lane}% + 2px);width:calc(${100 / n}% - 4px);${co || pto ? "" : `border-color:${esc(p.color)}`}">
+      html += `<div class="sc-block pc ${s.kind === "offsite" ? "offsite" : ""} ${co ? "co" : pto ? "pto" : ""}" title="${esc(`${p.name} · ${fmtHour(s.from)}–${fmtHour(s.to)}${s.kind === "offsite" ? " · off-site / meeting" : ""}${co ? " · called off" : pto ? " · PTO" : ""}`)}"
+        style="top:${(s.from - h0) * SCHED_PX + 1}px;height:${Math.max(18, (s.to - s.from) * SCHED_PX - 3)}px;left:calc(${(100 / n) * s._lane}% + 2px);width:calc(${100 / n}% - 4px);--pc:${esc(p.color)}">
         <b>${s.kind === "offsite" ? "Off-site" : esc(firstName(s.pid))}</b><span>${co ? "Called off" : pto ? "PTO" : `${fmtHour(s.from)}–${fmtHour(s.to)}`}</span></div>`;
     }
     if (d === w.today && nowH >= h0 && nowH <= h1) html += `<div class="sc-now" style="top:${(nowH - h0) * SCHED_PX}px"></div>`;

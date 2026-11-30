@@ -1310,6 +1310,11 @@ async function upsertPerson(me, b) {
     const initials = name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
     await sql`update people set name = ${name}, initials = ${initials} where id = ${p.id}`;
   }
+  if (b.color !== undefined) {   // their color: avatar + Calendar entries
+    const c = String(b.color || "").trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(c)) throw new HttpError(400, "Pick a color");
+    await sql`update people set color = ${c} where id = ${p.id}`;
+  }
   if (b.active !== undefined) {
     if (p.id === me.id && !b.active) throw new HttpError(400, "You can't deactivate yourself");
     await sql`update people set active = ${!!b.active} where id = ${p.id}`;
