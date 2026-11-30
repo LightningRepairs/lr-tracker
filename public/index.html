@@ -828,6 +828,7 @@
   .ac-pk { font: 11.5px ui-monospace, Consolas, monospace; color: var(--text-muted); word-break: break-all; }
   .ac-tag.def { background: #e3effd; color: #1f4f8a; }
   .ac-tag.safe { background: #dff5e4; color: #1d6b34; }
+  .ac-tag.auto { background: #fde2e1; color: #a32121; }
   .ac-opt { display: inline-flex; align-items: center; gap: 4px; }
   .ac-info { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 700 11px Georgia, serif; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .ac-info:hover { background: var(--text-secondary); color: var(--surface); }
@@ -902,6 +903,10 @@
   .ct-res { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
   .ct-res:first-child { border-top: none; }
   @media (max-width: 700px) { .ct-bigs, .ct-types { grid-template-columns: 1fr; } .ct-slot-name { width: 110px; } .ct-res { flex-wrap: wrap; } }
+  .kw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+  .kw-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; }
+  .kw-chip button { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 0 4px; }
+  .kw-chip button:hover { color: var(--critical); }
   .safe-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0 4px; }
   .safe-add input { width: 200px; }
   .ac-safegroups { margin-top: 10px; }
@@ -1508,11 +1513,21 @@ function render() {
   const savedStart = canPreserve && typeof active.selectionStart === "number" ? active.selectionStart : null;
   const savedEnd = canPreserve && typeof active.selectionEnd === "number" ? active.selectionEnd : null;
 
+  // Re-rendering replaces the whole page — remember where every scroll box (data-keep-scroll="name") and the
+  // page itself were scrolled to, and put them back, so lists don't jump to the top while you scroll.
+  const keepScroll = {};
+  for (const el of document.querySelectorAll("[data-keep-scroll]")) keepScroll[el.dataset.keepScroll] = [el.scrollTop, el.scrollLeft];
+  const winY = window.scrollY, winX = window.scrollX;
   const app = document.getElementById("app");
   if (state.screen === "loading") app.innerHTML = `<div class="loading-screen">Loading…</div>`;
   else if (state.screen === "login") app.innerHTML = renderLogin();
   else if (state.screen === "position") app.innerHTML = renderPosition();
   else app.innerHTML = renderApp();
+  for (const el of document.querySelectorAll("[data-keep-scroll]")) {
+    const v = keepScroll[el.dataset.keepScroll];
+    if (v) { el.scrollTop = v[0]; el.scrollLeft = v[1]; }
+  }
+  if (window.scrollY !== winY || window.scrollX !== winX) window.scrollTo(winX, winY);
 
   if (savedId) {
     const el = document.getElementById(savedId);
@@ -1689,7 +1704,7 @@ function applyRoute() {
   if (state.adminSection === "rs" && !state.rsCheck && !state.rsCheckLoading) setTimeout(runRsCheck, 0);
   if (state.adminSection === "rs") setTimeout(loadKeysInfo, 0);
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
-  if (state.adminSection === "android") setTimeout(() => acLoadSafe().catch(e => showToast(e.message, "error")), 0);
+  if (state.adminSection === "android") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acAutoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
   if (state.adminSection === "consult") setTimeout(ctOpen, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
@@ -3014,9 +3029,7 @@ function assignToMe(ticketId) {
 /* ---------- Admin console ---------- */
 const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
-  { key: "schedule", icon: "📅", label: "Calendar",               desc: "Google Calendar links for the Calendar app" },
-  { key: "android",  icon: "🧹", label: "Android Cleaner",        desc: "The safe apps list" },
-  { key: "consult",  icon: "⏱", label: "Consult Timer",          desc: "Which RepairShopr products consults bill" },
+  { key: "apps",     icon: "📱", label: "LR Apps",                desc: "Settings for Calendar, Android Cleaner & Consult Timer" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
@@ -3025,6 +3038,7 @@ const ADMIN_MENU = [
 function renderAdmin() {
   if (!state.adminSection) return renderAdminMenu();
   if (state.adminSection === "users") return renderAdminUsers();
+  if (state.adminSection === "apps") return renderAdminApps();
   if (state.adminSection === "schedule") return renderAdminSchedule();
   if (state.adminSection === "android") return renderAdminSafe();
   if (state.adminSection === "consult") return renderAdminConsult();
@@ -3034,6 +3048,23 @@ function renderAdmin() {
   if (state.adminSection === "reports") return renderAdminReports();
   if (state.adminView === "category" && state.bookTimeCategories[state.adminCategory]) return renderBookTimeCategory();
   return renderBookTimeHome();
+}
+const ADMIN_APPS = [
+  { key: "schedule", icon: "📅", label: "Calendar",        desc: "Google Calendar links for the Calendar app" },
+  { key: "android",  icon: "🧹", label: "Android Cleaner", desc: "Safe apps list, bad keywords & apps removed before" },
+  { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill" },
+];
+const adminMenuItems = list => list.map(it => `
+          <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
+            <span class="admin-menu-icon">${it.icon}</span>
+            <span class="admin-menu-text">
+              <span class="admin-menu-label">${it.label}</span>
+              <span class="admin-menu-desc">${it.desc}</span>
+            </span>
+            <span class="admin-menu-chevron">&rsaquo;</span>
+          </button>`).join("");
+function renderAdminApps() {
+  return `<div class="panel">${backCrumb()}<h2>📱 LR Apps</h2><div class="admin-menu">${adminMenuItems(ADMIN_APPS)}</div></div>`;
 }
 function renderAdminMenu() {
   return `
@@ -3054,7 +3085,10 @@ function renderAdminMenu() {
     </div>
   `;
 }
-function backCrumb() { return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`; }
+function backCrumb() {
+  if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; LR Apps</button></div>`;
+  return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
+}
 
 function renderAdminUsers() {
   const rsOpts = (selected) => `
@@ -4228,7 +4262,7 @@ const AC_DENSITY = { xxxhdpi: 6, xxhdpi: 5, xhdpi: 4, hdpi: 3, mdpi: 2, ldpi: 1 
 let acDev = null;            // { serial, shell(cmd) → text, shellBytes(cmd) → Uint8Array, close() }
 let acTango = null;
 function acState() {
-  return (state.ac ||= { phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "name", sortD: 1, lastIdx: null,
+  return (state.ac ||= { phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "lastUsed", sortD: -1, lastIdx: null, pinned: new Set(), autoApplied: new Set(), infoSettled: false,
     filter: "", showSafe: acPref("showSafe", true), showDefault: acPref("showDefault", true), showSystem: acPref("showSystem", false), keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
 }
 function acPref(k, dflt) { try { const v = localStorage.getItem("lr.ac." + k); return v == null ? dflt : v === "1"; } catch (e) { return dflt; } }
@@ -4262,7 +4296,7 @@ function acTrustedSource(x) {
 }
 let acSafeLoading = null;
 function acLoadSafe() {
-  return (acSafeLoading ||= api("/android/safe-apps").then(r => { state.acSafe = { apps: r.apps, set: new Set(r.apps.map(x => x.pkg)), custom: r.custom }; acMarkSafe(); acRender(); return r; })
+  return (acSafeLoading ||= api("/android/safe-apps").then(r => { state.acSafe = { apps: r.apps, set: new Set(r.apps.map(x => x.pkg)), custom: r.custom }; acMarkSafe(); state.tab === "admin" ? render() : acRender(); return r; })
     .catch(e => { acSafeLoading = null; throw e; }));
 }
 function acMarkSafe() {
@@ -4270,14 +4304,43 @@ function acMarkSafe() {
   const names = new Map(state.acSafe.apps.map(x => [x.pkg, x.name]));
   for (const x of acState().apps) { x.safe = set.has(x.pkg) && acTrustedSource(x); if (!x.name && names.has(x.pkg)) x.name = names.get(x.pkg); }
 }
-function acRender() { if (state.tab === "apps" && state.appOpen === "android") { if (safeToRerender()) render(); else pendingRender = true; } }
+/* ----- auto-select: anything removed before with this tool, plus apps whose name has a "known bad" keyword
+   (partial match: "Antivirus" hits "Virus"). Never safe-list, default or system apps. Each app is auto-ticked
+   once — untick it and it stays unticked. ----- */
+let acAutoLoading = null;
+function acLoadAuto() {
+  return (acAutoLoading ||= api("/android/auto-rules").then(r => { acSetAuto(r); state.tab === "admin" ? render() : acRender(); return r; }).catch(e => { acAutoLoading = null; throw e; }));
+}
+function acSetAuto(r) { state.acAuto = { keywords: r.keywords, removed: new Set(r.removed.map(x => x.pkg)), rules: r }; }
+function acAutoReason(x) {
+  const r = state.acAuto;
+  if (!r || x.system || x.safe || x.preloaded) return null;
+  if (r.removed.has(x.pkg)) return { tag: "removed before", why: "Removed from another phone with the Android Cleaner before" };
+  // Match on the app's real name once we have it; for apps with no name anywhere, on the package name.
+  const label = x.name || (x.infoDone || acState().infoSettled ? x.pkg : "");
+  if (!label) return null;
+  const low = label.toLowerCase(), k = r.keywords.find(k => k && low.includes(k.toLowerCase()));
+  return k ? { tag: k, why: `Name contains the bad keyword “${k}”` } : null;
+}
+function acAutoApply() {
+  const a = acState();
+  if (!a.ticket || !state.acAuto || a.phase !== "ready" || !state.acSafe) return;
+  let added = false;
+  for (const x of a.apps) {
+    if (a.autoApplied.has(x.pkg)) continue;
+    if (!acAutoReason(x)) continue;
+    a.autoApplied.add(x.pkg); a.sel.add(x.pkg); a.pinned.add(x.pkg); added = true;
+  }
+  return added;
+}
+function acRender() { acAutoApply(); if (state.tab === "apps" && state.appOpen === "android") { if (safeToRerender()) render(); else pendingRender = true; } }
 function acLog(msg, cls) { const a = acState(); a.log.push({ t: new Date().toLocaleTimeString(), msg, cls }); if (a.log.length > 300) a.log.shift(); acRender(); setTimeout(() => { const el = document.getElementById("ac-log"); if (el) el.scrollTop = 1e9; }, 0); }
 const acFmt = b => { if (b == null || b === 0) return ""; const u = ["B", "KB", "MB", "GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 2 : 0) + " " + u[i]; };
 function acLoadTango() {
   return (acTango ||= Promise.all([import("@yume-chan/adb"), import("@yume-chan/adb-daemon-webusb"), import("@yume-chan/adb-credential-web")])
     .catch(e => { acTango = null; throw e; }));
 }
-function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); acLoadSafe().catch(() => {}); }
+function acOpen() { if (navigator.usb && !window.__ANDROID_MOCK__) acLoadTango().catch(() => {}); acLoadSafe().catch(() => {}); acAutoLoading = null; acLoadAuto().catch(() => {}); }
 
 /* ----- connect ----- */
 const AC_BUSY = "The phone is being used by another program (Coolmuster, Android Studio, the old Droid Cleaner or a desktop adb).";
@@ -4381,7 +4444,7 @@ async function acConnect(pick = true, quiet = false) {
 async function acDisconnect() {
   const d = acDev; acDev = null;
   try { await d?.close(); } catch (e) {}
-  const a = acState(); a.phase = "idle"; a.device = null; a.apps = []; a.sel.clear(); a.ticket = null; a.ticketStep = null; a.done = null;
+  const a = acState(); a.phase = "idle"; a.device = null; a.apps = []; a.sel.clear(); a.pinned.clear(); a.autoApplied.clear(); a.ticket = null; a.ticketStep = null; a.done = null;
   acLog("Disconnected."); acRender();
 }
 
@@ -4430,7 +4493,7 @@ async function acUseTicketNumber() {
   catch (e) { showToast(e.message, "error"); }
   acRender();
 }
-function acChangeTicket() { const a = acState(); a.ticket = null; a.sel.clear(); a.ticketStep = a.candidates.length ? "confirm" : "enter"; acRender(); }
+function acChangeTicket() { const a = acState(); a.ticket = null; a.sel.clear(); a.pinned.clear(); a.autoApplied.clear(); a.ticketStep = a.candidates.length ? "confirm" : "enter"; acRender(); }
 
 function acTicketPopup(dev) {
   const a = acState();
@@ -4500,7 +4563,40 @@ async function safeAdd() {
 }
 function safeRemove(pkg) { safeEdit({ remove: pkg }); }
 function safeReset() { if (confirm("Go back to the built-in safe apps list? Apps you added are removed and ones you removed come back.")) safeEdit({ reset: true }); }
+async function kwEdit(body) {
+  try { acSetAuto(await api("/admin/android-keywords", body)); acAutoLoading = Promise.resolve(state.acAuto.rules); return true; }
+  catch (e) { showToast(e.message, "error"); return false; } finally { render(); }
+}
+async function kwAdd() { const f = state.safeAdmin; if (await kwEdit({ add: f.kw || "" })) { f.kw = ""; render(); } }
+function kwReset() { if (confirm("Go back to the built-in keyword list?")) kwEdit({ reset: true }); }
+async function forgetRemoved(pkg) {
+  try { acSetAuto(await api("/admin/android-forget", { pkg })); acAutoLoading = Promise.resolve(state.acAuto.rules); } catch (e) { showToast(e.message, "error"); }
+  render();
+}
+function renderAdminAcAuto() {
+  const r = state.acAuto?.rules, f = state.safeAdmin;
+  if (!r) return `<div class="panel"><h2>⚠ Auto-select</h2><div class="meter-note">Loading…</div></div>`;
+  const q = (f.rq || "").trim().toLowerCase();
+  const rem = r.removed.filter(x => !q || x.pkg.toLowerCase().includes(q) || x.name.toLowerCase().includes(q));
+  return `<div class="panel">
+    <h2>⚠ Known bad keywords <span class="meter-note" style="display:inline">${r.keywords.length} · ${r.custom ? "edited" : "built-in list"}</span></h2>
+    <div class="meter-note">Apps whose name contains one of these (any part of a word, any case — “Antivirus” hits “Virus”) are ticked automatically once the ticket is confirmed. Never safe-list, default or system apps.</div>
+    <div class="kw-chips">${r.keywords.map(k => `<span class="kw-chip">${esc(k)}<button title="Remove" onclick="kwEdit({ remove: ${jsArg(k)} })">✕</button></span>`).join("")}</div>
+    <div class="safe-add"><input id="kw-new" data-draft="1" class="admin-input" placeholder="New keyword" value="${esc(f.kw || "")}" oninput="state.safeAdmin.kw = this.value" onkeydown="if (event.key === 'Enter') kwAdd()">
+      <button class="btn small primary" onclick="kwAdd()">+ Add</button><span style="flex:1"></span>
+      ${r.custom ? `<button class="btn small ghost" onclick="kwReset()">Reset to built-in keywords</button>` : ""}</div>
+  </div>
+  <div class="panel">
+    <h2>🗑 Removed before <span class="meter-note" style="display:inline">${r.removed.length} app${r.removed.length === 1 ? "" : "s"}</span></h2>
+    <div class="meter-note">Every app the Android Cleaner has uninstalled. They're ticked automatically on the next phone (unless they're safe-list, default or system apps). ✕ forgets one, if it was removed by mistake.</div>
+    ${r.removed.length > 8 ? `<input id="rm-q" data-draft="1" class="admin-input" style="width:100%;margin-top:10px" type="search" placeholder="Search removed apps…" value="${esc(f.rq || "")}" oninput="state.safeAdmin.rq = this.value; render()">` : ""}
+    ${r.removed.length ? `<div class="ac-safelist" data-keep-scroll="rm-list" style="max-height:40vh">${rem.map(x => `<div><span>${esc(x.name || x.pkg)} <span class="meter-note">· removed ${x.times}×</span></span><span><code>${esc(x.pkg)}</code> <button class="bt-del" onclick="forgetRemoved(${jsArg(x.pkg)})" title="Forget this one">✕</button></span></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>` : `<div class="meter-note" style="margin-top:8px">Nothing yet.</div>`}
+  </div>`;
+}
 function renderAdminSafe() {
+  return renderAdminSafeList() + renderAdminAcAuto();
+}
+function renderAdminSafeList() {
   const f = state.safeAdmin, list = state.acSafe?.apps;
   if (!list) return `<div class="panel">${backCrumb()}<h2>🧹 Android Cleaner — safe apps</h2><div class="meter-note">Loading…</div></div>`;
   const { by } = acSafeGroups(list);
@@ -4530,7 +4626,7 @@ function acSafePopup() {
     <h3>Safe apps list <span class="meter-note">(${list.length})</span></h3>
     <div class="ac-q">Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file. Unticking “Show safe apps” hides them.${state.currentUser.admin ? " Edit it in Admin Console → Android Cleaner." : ""}</div>
     <input id="ac-safe-q" data-draft="1" class="admin-input" style="width:100%" type="search" placeholder="Search apps…" value="${esc(m.q)}" oninput="state.acSafeModal.q = this.value; render()">
-    <div class="ac-safescroll">${acSafeGroupsHtml(list, m.q, false)}</div>
+    <div class="ac-safescroll" data-keep-scroll="ac-safelist">${acSafeGroupsHtml(list, m.q, false)}</div>
     <div class="sc-mfoot"><button class="btn" onclick="state.acSafeModal = null; render()">Close</button></div></div></div>`;
 }
 
@@ -4580,7 +4676,7 @@ async function acApkSizes(paths) {
 async function acLoadApps() {
   const a = acState();
   if (!acDev) return;
-  a.phase = "loading"; acRender();
+  a.phase = "loading"; a.infoSettled = false; acRender();
   const t0 = performance.now();
   try {
     const user = acParsePkgList(await acDev.shell("pm list packages -f -3"));
@@ -4619,6 +4715,7 @@ async function acFetchInfo() {
     todo = r.pending;
   }
   if (gen !== acInfoGen) return;
+  a.infoSettled = true; acRender();
   // No icon on Play (system / sideloaded apps): read the launcher icon out of the APK on the phone.
   const noIcon = a.apps.filter(x => !x.icon && !x.iconTried);
   const work = async () => { while (noIcon.length && gen === acInfoGen && acDev) { const x = noIcon.shift(); x.iconTried = true; try { const u = await acApkIcon(x.pkg); if (u) { x.icon = u; acRender(); } } catch (e) {} } };
@@ -4649,11 +4746,18 @@ async function acApkIcon(pkg) {
 function acView() {
   const a = acState(), q = a.filter.trim().toLowerCase();
   const v = acVisible().filter(x => !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
-  const get = x => a.sortK === "name" ? (x.name || x.pkg) : x[a.sortK];
-  return v.sort((x, y) => { let p = get(x), r = get(y); if (typeof p === "string") { p = p.toLowerCase(); r = String(r || "").toLowerCase(); } return (p > r ? 1 : p < r ? -1 : 0) * a.sortD; });
+  const get = x => a.sortK === "name" ? (x.name || x.pkg) : (x[a.sortK] ?? "");
+  // Selected apps go first, whatever the sort. "Selected" = as of the last sort click / auto-select, so a row
+  // doesn't jump away from under the mouse the moment you tick it.
+  return v.sort((x, y) => {
+    const px = a.pinned.has(x.pkg) ? 0 : 1, py = a.pinned.has(y.pkg) ? 0 : 1;
+    if (px !== py) return px - py;
+    let p = get(x), r = get(y); if (typeof p === "string") { p = p.toLowerCase(); r = String(r || "").toLowerCase(); }
+    return (p > r ? 1 : p < r ? -1 : 0) * a.sortD;
+  });
 }
 function acVisible() { const a = acState(); return a.apps.filter(x => !(!a.showSystem && x.system) && !(!a.showDefault && x.preloaded) && !(!a.showSafe && x.safe)); }
-function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; render(); }
+function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; a.pinned = new Set(a.sel); render(); }
 function acRowClick(e, n) {
   const a = acState();
   if (!a.ticket) { showToast("Confirm the ticket first — then you can pick apps", "error"); return; }
@@ -4699,7 +4803,8 @@ async function acUninstall() {
       const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: a.keepData });
       acLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
     } catch (e) { acLog(`Couldn't post the note to ticket #${a.ticket.num}: ${e.message}`, "bad"); }
-    a.done = { count: removed.length }; a.checks = {};
+    for (const x of removed) state.acAuto?.removed.add(x.pkg);
+    a.done = { count: removed.length, at: Date.now() }; a.checks = {};
   }
   render();
 }
@@ -4720,9 +4825,41 @@ function acExport() {
   const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   el.download = `apps${a.ticket ? "-ticket-" + a.ticket.num : ""}.csv`; el.click();
 }
-const AC_CHECKS = [["tabs", "Delete all browser tabs"], ["cookies", "Reset all browser cookies / settings"], ["routines", "Check for malicious “Routines”"]];
-function acCheck(k, on) { acState().checks[k] = on; render(); }
-function acFinish() { const a = acState(); a.done = null; render(); }
+// "Before you hand it back": Done unlocks after 10 seconds, or as soon as one box is ticked. Done → a ticket note
+// listing only the boxes that were ticked (the wording matches the server's list, by position).
+const AC_CHECKS = [
+  "Booted back out of safe mode, and confirmed all default apps are good",
+  "Deleted all browser tabs",
+  "Reset all browser settings",
+  "Confirmed default search engine is Google",
+  "Turned off browser notification settings",
+  "Checked for malicious “Routines” in the routines app (Samsung only)",
+  "Checked for malicious subscriptions in Google Play store",
+];
+const AC_DONE_WAIT = 10;
+function acCheck(i, on) { acState().checks[i] = on; render(); }
+function acDoneLeft() { const d = acState().done; return d ? Math.max(0, AC_DONE_WAIT - Math.floor((Date.now() - (d.at || 0)) / 1000)) : 0; }
+function acDoneReady() { const a = acState(); return Object.values(a.checks).some(Boolean) || acDoneLeft() === 0; }
+function acDoneLabel() { return acDoneReady() ? "Done" : `Done (${acDoneLeft()})`; }
+setInterval(() => {   // counts the Done button down without re-rendering the page
+  const b = document.getElementById("ac-done-btn"); if (!b || !state.ac?.done) return;
+  const ready = acDoneReady(), label = acDoneLabel();
+  if (b.textContent !== label) b.textContent = label;
+  if (b.disabled === ready) b.disabled = !ready;
+}, 250);
+async function acFinish() {
+  const a = acState();
+  if (!a.done || !acDoneReady() || a.done.posting) return;
+  const checked = AC_CHECKS.map((_, i) => i).filter(i => a.checks[i]);
+  if (checked.length && a.ticket) {
+    a.done.posting = true; render();
+    try {
+      const r = await api("/android/checklist", { ticketId: a.ticket.id, checked });
+      acLog(r.notePosted ? `Posted the checklist (${checked.length} item${checked.length === 1 ? "" : "s"}) to ticket #${a.ticket.num}.` : `Couldn't post the checklist note: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
+    } catch (e) { acLog(`Couldn't post the checklist note: ${e.message}`, "bad"); showToast(e.message, "error"); }
+  }
+  a.done = null; a.checks = {}; render();
+}
 
 function renderAndroidCleaner() {
   const a = acState();
@@ -4736,7 +4873,7 @@ function renderAndroidCleaner() {
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? '<span class="ac-tag def" title="Came with the phone (best guess)">default</span>' : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : ""}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? '<span class="ac-tag def" title="Came with the phone (best guess)">default</span>' : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>` : "")(acAutoReason(x))}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
       ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
@@ -4766,20 +4903,21 @@ function renderAndroidCleaner() {
         <input id="ac-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="acState().filter = this.value; render()">
         <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length} shown${a.apps.length - acVisible().length ? ` · ${a.apps.length - acVisible().length} hidden` : ""}</span>
       </div>
-      <div class="ac-table-wrap"><table class="ac-table">
+      <div class="ac-table-wrap" data-keep-scroll="ac-table"><table class="ac-table">
         <thead><tr><th style="width:34px"><input type="checkbox" ${a.ticket ? "" : "disabled"} ${v.length && v.every(x => a.sel.has(x.pkg)) ? "checked" : ""} onclick="event.stopPropagation(); acSelectAll(this.checked)"></th>
           ${th("i", "#")}${th("name", "App")}${th("version", "Version")}${th("size", "Size", "ac-num")}${th("installed", "Installed")}${th("updated", "Updated")}${th("lastUsed", "Last used")}</tr></thead>
         <tbody>${rows}</tbody>
       </table>${!v.length ? `<div class="meter-note" style="padding:20px;text-align:center">${a.phase === "loading" ? "Reading apps…" : a.apps.length ? "No matches." : "No apps."}</div>` : ""}</div>` : ""}
-      ${a.log.length ? `<div class="ac-log" id="ac-log">${a.log.map(l => `<div class="${l.cls || ""}">${esc(l.t)}  ${esc(l.msg)}</div>`).join("")}</div>` : ""}
+      ${a.log.length ? `<div class="ac-log" id="ac-log" data-keep-scroll="ac-log">${a.log.map(l => `<div class="${l.cls || ""}">${esc(l.t)}  ${esc(l.msg)}</div>`).join("")}</div>` : ""}
     </div>
     ${dev && !a.ticket && a.ticketStep ? acTicketPopup(dev) : ""}
     ${state.acSafeModal ? acSafePopup() : ""}
     ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
       <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
       <div class="meter-note">The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:</div>
-      <div class="ac-checks">${AC_CHECKS.map(([k, label]) => `<label><input type="checkbox" ${a.checks[k] ? "checked" : ""} onchange="acCheck('${k}', this.checked)"> ${esc(label)}</label>`).join("")}</div>
-      <div class="sc-mfoot"><button class="btn primary" onclick="acFinish()" ${AC_CHECKS.every(([k]) => a.checks[k]) ? "" : "disabled title='Tick all three first'"}>Done</button></div>
+      <div class="ac-checks">${AC_CHECKS.map((label, i) => `<label><input type="checkbox" ${a.checks[i] ? "checked" : ""} onchange="acCheck(${i}, this.checked)"> ${esc(label)}</label>`).join("")}</div>
+      <div class="meter-note">The boxes you tick go into a note on the ticket.</div>
+      <div class="sc-mfoot"><button class="btn primary" id="ac-done-btn" onclick="acFinish()" ${acDoneReady() && !a.done.posting ? "" : "disabled"}>${a.done.posting ? "Posting…" : acDoneLabel()}</button></div>
     </div></div>` : ""}`;
 }
 
