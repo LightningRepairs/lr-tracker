@@ -904,6 +904,10 @@
   .ct-res { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
   .ct-res:first-child { border-top: none; }
   @media (max-width: 700px) { .ct-bigs, .ct-types { grid-template-columns: 1fr; } .ct-slot-name { width: 110px; } .ct-res { flex-wrap: wrap; } }
+  .admin-group-title { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); margin: 14px 0 6px; }
+  .admin-page-title { font-size: 16px; font-weight: 800; margin: 0 0 12px; }
+  .apps-row + .apps-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--grid); }
+  .apps-row h3 { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); margin: 0 0 4px; }
   .kw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
   .kw-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; }
   .kw-chip button { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 0 4px; }
@@ -3030,10 +3034,9 @@ function assignToMe(ticketId) {
 /* ---------- Admin console ---------- */
 const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
-  { key: "apps",     icon: "📱", label: "LR Apps",                desc: "Settings for Calendar, Android & iOS Cleaners, Consult Timer" },
+  { key: "apps",     icon: "📱", label: "App settings",           desc: "Settings for each LR App — Calendar, CC Report, Android & iOS Cleaners, Consult Timer" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
-  { key: "auto",     icon: "📤", label: "Automatic reports",      desc: "Send the CC report to Discord on a schedule" },
   { key: "rs",       icon: "🔌", label: "RepairShopr connection", desc: "Check the API link, statuses & Issue Types" },
 ];
 function renderAdmin() {
@@ -3050,11 +3053,13 @@ function renderAdmin() {
   if (state.adminView === "category" && state.bookTimeCategories[state.adminCategory]) return renderBookTimeCategory();
   return renderBookTimeHome();
 }
+// Grouped like the LR Apps tab.
 const ADMIN_APPS = [
-  { key: "schedule", icon: "📅", label: "Calendar",        desc: "Google Calendar links for the Calendar app" },
-  { key: "android",  icon: "🧹", label: "Android Cleaner", desc: "Safe apps list, bad keywords & apps removed before" },
-  { key: "ios",      icon: "🧹", label: "iOS Cleaner",     desc: "iPhone safe apps list & apps removed before (bad keywords are shared)" },
-  { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill" },
+  { key: "schedule", icon: "📅", label: "Calendar",        desc: "Google Calendar links for the Calendar app", group: "Employee Tools" },
+  { key: "auto",     icon: "💳", label: "CC Report",       desc: "Automatic CC reports to Discord, Send buttons & message", group: "Employee Tools" },
+  { key: "android",  icon: "🧹", label: "Android Cleaner", desc: "Bad keywords, safe apps list & apps removed before", group: "Service Tools" },
+  { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill", group: "Service Tools" },
+  { key: "ios",      icon: "🧹", label: "iOS Cleaner",     desc: "Bad keywords, iPhone safe apps list & apps removed before", group: "Service Tools" },
 ];
 const adminMenuItems = list => list.map(it => `
           <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
@@ -3066,7 +3071,9 @@ const adminMenuItems = list => list.map(it => `
             <span class="admin-menu-chevron">&rsaquo;</span>
           </button>`).join("");
 function renderAdminApps() {
-  return `<div class="panel">${backCrumb()}<h2>📱 LR Apps</h2><div class="admin-menu">${adminMenuItems(ADMIN_APPS)}</div></div>`;
+  const groups = [...new Set(ADMIN_APPS.map(x => x.group))];
+  return `<div class="panel">${backCrumb()}<h2>📱 App settings</h2>
+    ${groups.map(g => `<div class="admin-group-title">${esc(g)}</div><div class="admin-menu">${adminMenuItems(ADMIN_APPS.filter(x => x.group === g))}</div>`).join("")}</div>`;
 }
 function renderAdminMenu() {
   return `
@@ -3084,11 +3091,13 @@ function renderAdminMenu() {
           </button>
         `).join("")}
       </div>
+      <div class="meter-note" style="margin-top:12px;text-align:right">Tracker update ${APP_BUILD}</div>
     </div>
   `;
 }
+const APP_BUILD = "52-71";
 function backCrumb() {
-  if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; LR Apps</button></div>`;
+  if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
 }
 
@@ -4273,10 +4282,16 @@ function acStateFor(P) {
   return (state.ac ||= { plat: "android", phase: "idle", error: null, device: null, apps: [], sel: new Set(), sortK: "lastUsed", sortD: -1, lastIdx: null, pinned: new Set(), autoApplied: new Set(), infoSettled: false,
     filter: "", showSafe: acPref("showSafe", true), showDefault: acPref("showDefault", true), showSystem: acPref("showSystem", false), keepData: false, log: [], ticket: null, ticketStep: null, candidates: [], ticketDraft: "", busy: false, done: null, checks: {} });
 }
-function acPref(k, dflt, P = "android") { try { const v = localStorage.getItem((P === "ios" ? "lr.ic." : "lr.ac.") + k); return v == null ? dflt : v === "1"; } catch (e) { return dflt; } }
+// The show/hide boxes and the sort are NOT remembered: every connect (and every page load) starts from these.
+function acPref(k, dflt) { return dflt; }
+function acResetView(a) {
+  const ios = a.plat === "ios";
+  Object.assign(a, { showSafe: true, showDefault: true, showSystem: ios, keepData: false, filter: "",
+    sortK: ios ? "name" : "lastUsed", sortD: ios ? 1 : -1, lastIdx: null });
+  a.pinned.clear();
+}
 function acSetPref(k, on) {
   const a = acState(); a[k] = on;
-  try { localStorage.setItem((a.plat === "ios" ? "lr.ic." : "lr.ac.") + k, on ? "1" : "0"); } catch (e) {}
   const shown = new Set(acVisible().map(x => x.pkg));
   for (const p of [...a.sel]) if (!shown.has(p)) a.sel.delete(p);   // hidden = not selected
   render();
@@ -4431,9 +4446,10 @@ async function acConnect(pick = true, quiet = false) {
         shellBytes: cmd => adb.subprocess.noneProtocol.spawnWait(cmd),
         close: () => adb.close() };
       const mine = acDev;
-      adb.disconnected.then(() => { if (acDev === mine) { acDev = null; const s = acState(); s.phase = "idle"; s.device = null; s.apps = []; s.sel.clear(); acLog("Phone disconnected.", "bad"); } });
+      adb.disconnected.then(() => { if (acDev === mine) { acDev = null; const s = acStateFor("android"); s.phase = "idle"; s.device = null; s.apps = []; s.sel.clear(); s.ticket = null; s.ticketStep = null; s.autoApplied.clear(); acResetView(s); acLog("Phone disconnected.", "bad", s); } });
     }
     acState().autoRetryUntil = 0;
+    acResetView(a);
     a.phase = "loading"; acRender();
     const gp = async k => (await acDev.shell(`getprop ${k}`)).trim();
     const model = await gp("ro.product.model");
@@ -4454,6 +4470,7 @@ async function acDisconnect() {
   const d = acDev; acDev = null;
   try { await d?.close(); } catch (e) {}
   const a = acState(); a.phase = "idle"; a.device = null; a.apps = []; a.sel.clear(); a.pinned.clear(); a.autoApplied.clear(); a.ticket = null; a.ticketStep = null; a.done = null;
+  acResetView(a);
   acLog("Disconnected."); acRender();
 }
 
@@ -4585,20 +4602,24 @@ async function forgetRemoved(pkg) {
   try { acSetAuto(await api("/admin/android-forget", { pkg, platform: acPlat() })); } catch (e) { showToast(e.message, "error"); }
   render();
 }
-function renderAdminAcAuto() {
-  const r = acPD().auto?.rules, f = state.safeAdmin, PN = acPlat() === "ios" ? "iOS" : "Android";
-  if (!r) return `<div class="panel"><h2>⚠ Auto-select</h2><div class="meter-note">Loading…</div></div>`;
-  const q = (f.rq || "").trim().toLowerCase();
-  const rem = r.removed.filter(x => !q || x.pkg.toLowerCase().includes(q) || x.name.toLowerCase().includes(q));
+function renderAdminKeywords() {
+  const r = acPD().auto?.rules, f = state.safeAdmin;
+  if (!r) return `<div class="panel"><h2>⚠ Known bad keywords</h2><div class="meter-note">Loading…</div></div>`;
   return `<div class="panel">
     <h2>⚠ Known bad keywords <span class="meter-note" style="display:inline">${r.keywords.length} · ${r.custom ? "edited" : "built-in list"}</span></h2>
     <div class="meter-note">Apps whose name contains one of these (any part of a word, any case — “Antivirus” hits “Virus”) are ticked automatically once the ticket is confirmed. Never safe-list, default or system apps. Shared by the Android and iOS Cleaners.</div>
-    <div class="kw-chips">${r.keywords.map(k => `<span class="kw-chip">${esc(k)}<button title="Remove" onclick="kwEdit({ remove: ${jsArg(k)} })">✕</button></span>`).join("")}</div>
+    <div class="kw-chips">${r.keywords.map(k => `<span class="kw-chip">${esc(k)}<button title="Remove “${esc(k)}”" aria-label="Remove ${esc(k)}" onclick="kwEdit({ remove: ${jsArg(k)} })">✕</button></span>`).join("")}</div>
     <div class="safe-add"><input id="kw-new" data-draft="1" class="admin-input" placeholder="New keyword" value="${esc(f.kw || "")}" oninput="state.safeAdmin.kw = this.value" onkeydown="if (event.key === 'Enter') kwAdd()">
       <button class="btn small primary" onclick="kwAdd()">+ Add</button><span style="flex:1"></span>
       ${r.custom ? `<button class="btn small ghost" onclick="kwReset()">Reset to built-in keywords</button>` : ""}</div>
-  </div>
-  <div class="panel">
+  </div>`;
+}
+function renderAdminRemoved() {
+  const r = acPD().auto?.rules, f = state.safeAdmin, PN = acPlat() === "ios" ? "iOS" : "Android";
+  if (!r) return "";
+  const q = (f.rq || "").trim().toLowerCase();
+  const rem = r.removed.filter(x => !q || x.pkg.toLowerCase().includes(q) || x.name.toLowerCase().includes(q));
+  return `<div class="panel">
     <h2>🗑 Removed before <span class="meter-note" style="display:inline">${r.removed.length} app${r.removed.length === 1 ? "" : "s"}</span></h2>
     <div class="meter-note">Every app the ${PN} Cleaner has uninstalled. They're ticked automatically on the next phone (unless they're safe-list, default or system apps). ✕ forgets one, if it was removed by mistake.</div>
     ${r.removed.length > 8 ? `<input id="rm-q" data-draft="1" class="admin-input" style="width:100%;margin-top:10px" type="search" placeholder="Search removed apps…" value="${esc(f.rq || "")}" oninput="state.safeAdmin.rq = this.value; render()">` : ""}
@@ -4606,15 +4627,15 @@ function renderAdminAcAuto() {
   </div>`;
 }
 function renderAdminSafe() {
-  return renderAdminSafeList() + renderAdminAcAuto();
+  const r = acPD().auto?.rules, PN = acPlat() === "ios" ? "iOS" : "Android";
+  return `${backCrumb()}<div class="admin-page-title">🧹 ${PN} Cleaner settings</div>` + renderAdminKeywords() + renderAdminSafeList() + renderAdminRemoved();
 }
 function renderAdminSafeList() {
   const f = state.safeAdmin, S = acPD().safe, list = S?.apps, ios = acPlat() === "ios", PN = ios ? "iOS" : "Android";
-  if (!list) return `<div class="panel">${backCrumb()}<h2>🧹 ${PN} Cleaner — safe apps</h2><div class="meter-note">Loading…</div></div>`;
+  if (!list) return `<div class="panel"><h2>✅ Safe apps</h2><div class="meter-note">Loading…</div></div>`;
   const { by } = acSafeGroups(list);
   return `<div class="panel">
-    ${backCrumb()}
-    <h2>🧹 ${PN} Cleaner — safe apps <span class="meter-note" style="display:inline">${list.length} apps · ${S.custom ? "edited" : "built-in list"}</span></h2>
+    <h2>✅ Safe apps <span class="meter-note" style="display:inline">${list.length} apps · ${S.custom ? "edited" : "built-in list"}</span></h2>
     <div class="meter-note">${ios ? "Well-known apps from big companies. In the iOS Cleaner they're tagged “safe”, unticking “Show safe apps” hides them, and they're never ticked automatically."
       : "Well-known apps from big companies. In the Android Cleaner they're tagged “safe”, and unticking “Show safe apps” hides them. An app only counts as safe when it came from an app store or with the phone — never a copy installed from a file, since malware sometimes borrows a famous app's package name."}</div>
     <div class="safe-add">
@@ -5015,6 +5036,7 @@ async function icConnect() {
       await acSleep(2000);
     }
     try { localStorage.setItem("lr.ic.lastUdid", dev.udid); } catch (e) {}
+    acResetView(a);
     const imeis = (dev.imeis || []).map(String).filter(x => /^\d{15}$/.test(x));
     a.device = { udid: dev.udid, name: dev.name || "iPhone", model: dev.model || "", ios: dev.ios || "", serial: dev.serial || "", imei: imeis.join(", "), imeis };
     icLog(`Connected: ${a.device.name}${a.device.model ? ` (${a.device.model})` : ""}${a.device.ios ? ` · iOS ${a.device.ios}` : ""} · serial ${a.device.serial || "?"}${imeis.length ? ` · IMEI ${imeis.join(", ")}` : " · IMEI not readable"}`, "ok");
@@ -5030,6 +5052,7 @@ async function icConnect() {
 function icDisconnect() {
   icGen++;
   const a = icS(); a.phase = "idle"; a.error = null; a.device = null; a.apps = []; a.sel.clear(); a.pinned.clear(); a.autoApplied.clear(); a.ticket = null; a.ticketStep = null; a.done = null;
+  acResetView(a);
   icLog("Disconnected."); acRender();
 }
 async function icLoadApps() {
@@ -5534,12 +5557,14 @@ function renderAdminConsult() {
   </div>`;
 }
 
+// Rows on the LR Apps tab, top to bottom.
+const LR_APP_ROWS = ["Employee Tools", "Service Tools"];
 const LR_APPS = [
-  { key: "calendar", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
-  { key: "android", name: "Android Cleaner", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
-  { key: "ios", name: "iOS Cleaner", icon: "🧹", color: "#0a84ff", can: () => true, render: () => renderIosCleaner(), open: () => icOpen() },
-  { key: "consult", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
-  { key: "cards", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
+  { key: "calendar", row: "Employee Tools", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
+  { key: "android", row: "Service Tools", name: "Android Cleaner", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
+  { key: "consult", row: "Service Tools", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
+  { key: "ios", row: "Service Tools", name: "iOS Cleaner", icon: "🧹", color: "#0a84ff", can: () => true, render: () => renderIosCleaner(), open: () => icOpen() },
+  { key: "cards", row: "Employee Tools", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
 function openApp(key) {
@@ -5551,14 +5576,15 @@ function closeApp() { state.appOpen = null; navigate(); }
 function renderApps() {
   const app = state.appOpen && LR_APPS.find(a => a.key === state.appOpen && a.can());
   if (app) return `<div class="breadcrumb"><button class="btn ghost small" onclick="closeApp()">&larr; LR Apps</button></div>${app.render()}`;
-  const tiles = LR_APPS.map(a => {
+  const tile = a => {
     const ok = a.can();
     return `<button type="button" class="app-tile ${ok ? "" : "locked"}" ${ok ? `onclick="openApp('${a.key}')"` : "disabled"} title="${esc(ok ? a.name : a.locked)}">
       <span class="app-icon-wrap"><span class="app-icon" style="background:${a.color}">${a.icon}</span>${ok ? "" : `<span class="app-lock">🔒</span>`}</span>
       <span class="app-name">${esc(a.name)}</span>
     </button>`;
-  }).join("");
-  return `<div class="panel apps-panel"><h2>LR Apps</h2><div class="app-grid">${tiles}</div></div>`;
+  };
+  const rows = LR_APP_ROWS.map(r => [r, LR_APPS.filter(a => a.row === r)]).filter(([, list]) => list.length);
+  return `<div class="panel apps-panel"><h2>LR Apps</h2>${rows.map(([r, list]) => `<div class="apps-row"><h3>${esc(r)}</h3><div class="app-grid">${list.map(tile).join("")}</div></div>`).join("")}</div>`;
 }
 const usd = c => "$" + ((Number(c) || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 async function loadCardInfo() {
