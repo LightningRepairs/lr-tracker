@@ -1678,7 +1678,7 @@ async function oldPinSubmit() {
   const l = L(); l.busy = true; render();
   try {
     const r = await api("/login", { pin: l.pin });
-    Object.assign(l, { mode: "setup", setupToken: r.setupToken, setupName: r.name, f: { username: (r.name || "").split(" ")[0].toLowerCase() } });
+    Object.assign(l, { mode: "setup", setupToken: r.setupToken, setupName: r.name, setupEmail: r.username || "", canSetEmail: !!r.canSetEmail, f: { username: r.username || "" } });
   } catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
   finally { l.busy = false; render(); }
 }
@@ -1712,12 +1712,12 @@ function renderLogin() {
         <select id="login-who" class="setting-select" onchange="loginWho(this.value); this.blur()">${l.people.map(x => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}${x.locked ? " 🔒" : ""}</option>`).join("")}<option value="__else">Someone else…</option></select></div>
       ${loginPad(6, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with username &amp; password</a></div>`;
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with email &amp; password</a></div>`;
   } else if (l.mode === "password") {
     body = `<h1>Lightning Repairs — Sign in</h1>
-      ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your username and password to unlock it.</div>` : ""}
+      ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your email and password to unlock it.</div>` : ""}
       <form class="login-form" onsubmit="event.preventDefault(); passwordSubmit()">
-        <label>Username</label><input id="login-user" data-draft="1" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(l.username)}" ${l.locked ? "readonly" : ""} oninput="L().username = this.value">
+        <label>Email</label><input id="login-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(l.username)}" ${l.locked ? "readonly" : ""} oninput="L().username = this.value">
         <label>Password</label><input id="login-pass" data-draft="1" type="password" autocomplete="current-password" value="${esc(l.password)}" oninput="L().password = this.value">
         <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Signing in…" : "Sign in"}</button>
       </form>
@@ -1728,14 +1728,14 @@ function renderLogin() {
   } else if (l.mode === "oldpin") {
     body = `<h1>First time — enter your old 4-digit PIN</h1>${loginPad(4, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">← Username &amp; password</a></div>`;
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">← Email &amp; password</a></div>`;
   } else if (l.mode === "setup") {
     const f = l.f;
     body = `<h1>Welcome, ${esc((l.setupName || "").split(" ")[0])} — set up your sign-in</h1>
-      <div class="meter-note" style="margin:-8px 0 4px">4-digit PINs are going away. This takes 30 seconds, once.</div>
+      <div class="meter-note" style="margin:-8px 0 4px">4-digit PINs are going away. Pick a password and a 6-digit PIN — this takes 30 seconds, once.</div>
       <form class="login-form" onsubmit="event.preventDefault(); setupSubmit()">
-        <label>Username</label><input id="su-user" data-draft="1" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${lf("username")}>
-        <div class="login-hint">You'll use it on new computers, and once a week on each computer.</div>
+        <label>Email</label><input id="su-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${l.canSetEmail ? lf("username") : "readonly"}>
+        <div class="login-hint">${l.canSetEmail ? "Your email address — it's how you sign in." : "This is how you sign in: on new computers, and once a week on each computer."}</div>
         <label>Password</label><input id="su-pass" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password || "")}" ${lf("password")}>
         <div class="login-hint">At least 10 characters.</div>
         <label>Password again</label><input id="su-pass2" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password2 || "")}" ${lf("password2")}>
@@ -3232,7 +3232,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-74";
+const APP_BUILD = "52-75";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3282,7 +3282,9 @@ function renderAdminUsers() {
         <tbody>${peopleRows}</tbody>
       </table>
       <div style="margin-top:14px; display:flex; gap:8px; align-items:center;">
-        <input id="new-person-name" data-draft="1" class="admin-input" placeholder="Full name" value="${esc(state.newPersonName)}" oninput="state.newPersonName = this.value" style="width:220px">
+        <input id="new-person-name" data-draft="1" class="admin-input" placeholder="Full name" value="${esc(state.newPersonName)}" oninput="state.newPersonName = this.value" style="width:200px">
+        <input id="new-person-email" data-draft="1" class="admin-input" type="email" placeholder="Email (they sign in with it)" value="${esc(state.newPersonEmail || "")}" oninput="state.newPersonEmail = this.value" style="width:240px">
+        <input id="new-person-pass" data-draft="1" class="admin-input" type="password" autocomplete="new-password" placeholder="Starting password (10+)" value="${esc(state.newPersonPass || "")}" oninput="state.newPersonPass = this.value" style="width:190px">
         <button class="btn small primary" onclick="addPerson()">Add person</button>
       </div>
     </div>
@@ -3409,9 +3411,9 @@ function renderSigninCell(p) {
   const d = (state.credDrafts[p.id] ||= {});
   const st = p.hasPassword
     ? `<span class="pin-state ok">✓ password</span> <span class="pin-state ${p.hasPin6 ? "ok" : ""}">${p.hasPin6 ? "✓ PIN" : "no PIN yet"}</span>${p.pinLocked ? ` <span class="pin-state lockd">🔒 PIN locked</span>` : ""}`
-    : `<span class="pin-state">${p.hasPin ? "old 4-digit PIN only — sets up on next sign-in" : "can't sign in yet"}</span>`;
+    : `<span class="pin-state">${p.hasPin ? (p.username ? "old 4-digit PIN — picks a password + PIN on next sign-in" : (p.isAdmin ? "old 4-digit PIN — add their email" : "⚠ add their email — they can't finish signing in without it")) : "can't sign in yet — add email + password"}</span>`;
   return `<div class="cred-cell">
-    <div class="cred-row"><input id="cu-${esc(p.id)}" data-draft="1" class="admin-input" style="width:110px" placeholder="username" value="${esc(d.username ?? p.username ?? "")}" oninput="state.credDrafts[${jsArg(p.id)}].username = this.value">
+    <div class="cred-row"><input id="cu-${esc(p.id)}" data-draft="1" class="admin-input" style="width:200px" type="email" placeholder="email address" value="${esc(d.username ?? p.username ?? "")}" oninput="state.credDrafts[${jsArg(p.id)}].username = this.value">
       <input id="cp-${esc(p.id)}" data-draft="1" class="admin-input" style="width:130px" type="password" autocomplete="new-password" placeholder="${p.hasPassword ? "new password" : "password"}" value="${esc(d.password || "")}" oninput="state.credDrafts[${jsArg(p.id)}].password = this.value">
       <button class="btn small" onclick="saveCred(${jsArg(p.id)})">Save</button></div>
     <div class="cred-row">${st}
@@ -3461,10 +3463,10 @@ async function deletePerson(personId) {
   if (r) showToast(`${p.name} deleted`);
 }
 async function addPerson() {
-  const name = state.newPersonName.trim();
-  if (!name) return;
-  const r = await mutate("/admin/person", { create: true, name });
-  if (r) { state.newPersonName = ""; showToast(`Added ${name} — set their PIN and positions`); render(); }
+  const name = state.newPersonName.trim(), email = (state.newPersonEmail || "").trim(), password = state.newPersonPass || "";
+  if (!name || !email || !password) { showToast("Name, email and a starting password are all needed", "error"); return; }
+  const r = await mutate("/admin/person", { create: true, name, email, password });
+  if (r) { state.newPersonName = ""; state.newPersonEmail = ""; state.newPersonPass = ""; showToast(`Added ${name} — they sign in with ${email} and pick a PIN. Set their positions.`); render(); }
 }
 
 function renderAdminReports() {
@@ -5887,7 +5889,7 @@ function renderMySignin() {
   const me = PEOPLE[state.me] || {}, f = state.mySignin;
   return `<div class="panel">
     <h2>🔐 My sign-in</h2>
-    <div class="meter-note">Username: <b>${esc(me.username || "—")}</b>. Your password is needed once a week on each computer; after that, your 6-digit PIN.</div>
+    <div class="meter-note">Email: <b>${esc(me.username || "—")}</b> (only an admin can change it). Your password is needed once a week on each computer; after that, your 6-digit PIN.</div>
     <form class="my-signin" onsubmit="event.preventDefault(); saveMySignin()">
       <label>Current password<input id="ms-cur" data-draft="1" type="password" autocomplete="current-password" class="admin-input" value="${esc(f.current || "")}" oninput="state.mySignin.current = this.value"></label>
       <label>New password <span class="meter-note" style="display:inline">(optional, 10+ characters)</span><input id="ms-pw" data-draft="1" type="password" autocomplete="new-password" class="admin-input" value="${esc(f.password || "")}" oninput="state.mySignin.password = this.value"></label>

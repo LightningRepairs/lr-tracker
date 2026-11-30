@@ -3,7 +3,7 @@
 // (optional: RS_SUBDOMAIN, SHOP_TZ).
 import { db } from "../../lib/db.mjs";
 import { signToken, verifyToken, signSetupToken, verifySetupToken } from "../../lib/auth.mjs";
-import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, SigninError } from "../../lib/signin.mjs";
+import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError } from "../../lib/signin.mjs";
 import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS } from "../../lib/booktime.mjs";
 import {
@@ -63,7 +63,7 @@ export default async (req, context) => {
       const who = { ip: context?.ip || req.headers.get("x-nf-client-connection-ip") || "unknown", ua: req.headers.get("user-agent") || "" };
       if (req.method === "GET" && route === "/login/people") return json(await pinPeople(url.searchParams.get("device")));
       const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-      if (req.method === "POST" && route === "/login") { const r = await oldPinCheck(b, who); return json({ setupToken: signSetupToken(r.personId), name: r.name }); }
+      if (req.method === "POST" && route === "/login") { const r = await oldPinCheck(b, who); return json({ setupToken: signSetupToken(r.personId), name: r.name, username: r.username, canSetEmail: r.canSetEmail }); }
       if (req.method === "POST" && route === "/login/setup") {
         const pid = verifySetupToken(b.setupToken);
         if (!pid) throw new HttpError(401, "Setup timed out — enter your old PIN again");
@@ -1326,13 +1326,16 @@ async function upsertPerson(me, b) {
   if (b.create) {
     const name = String(b.name || "").trim();
     if (!name) throw new HttpError(400, "Name required");
+    const email = await checkUsername(b.email, null);          // required: it's how they sign in
+    const pw = checkPassword(b.password);
     let id = slug(name.split(" ")[0]);
     const existing = new Set((await sql`select id from people`).map(r => r.id));
     for (let i = 2; existing.has(id); i++) id = `${slug(name.split(" ")[0])}${i}`;
     const initials = (b.initials || name.split(/\s+/).map(w => w[0]).join("").slice(0, 2)).toUpperCase();
     const [{ n }] = await sql`select count(*)::int as n from people`;
-    await sql`insert into people (id, name, initials, color, positions, sort)
-              values (${id}, ${name}, ${initials}, ${PERSON_COLORS[n % PERSON_COLORS.length]}, ${["Technician"]}::text[], ${n})`;
+    await sql`insert into people (id, name, initials, color, positions, sort, username, password_hash, password_set_at)
+              values (${id}, ${name}, ${initials}, ${PERSON_COLORS[n % PERSON_COLORS.length]}, ${["Technician"]}::text[], ${n},
+                      ${email}, extensions.crypt(${pw}, extensions.gen_salt('bf', 10)), now())`;
     return { ok: true, id };
   }
   const [p] = await sql`select * from people where id = ${b.id}`;
