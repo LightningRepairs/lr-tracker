@@ -3367,7 +3367,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-84";
+const APP_BUILD = "52-86";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4632,8 +4632,7 @@ function acResetView(a) {
 }
 function acSetPref(k, on) {
   const a = acState(); a[k] = on;
-  const shown = new Set(acVisible().map(x => x.pkg));
-  for (const p of [...a.sel]) if (!shown.has(p)) a.sel.delete(p);   // hidden = not selected
+  a.pinned = new Set(a.sel);   // selected apps are never hidden — they stay at the top
   render();
 }
 // "Default" apps (Beta): came with the phone but Android lists them as user apps (Samsung / Google / carrier
@@ -4642,7 +4641,9 @@ const AC_VENDOR = /^(com\.samsung\.|com\.sec\.|com\.google\.|com\.android\.|com\
 const AC_SIDELOAD = /packageinstaller|^com\.android\.chrome$|browser|^com\.sec\.android\.app\.myfiles$|files/i;
 const AC_STORE = /^(com\.android\.vending|com\.sec\.android\.app\.samsungapps|com\.amazon\.venezia)$/;
 const AC_RESTORE = /^(com\.sec\.android\.easyMover|com\.google\.android\.apps\.restore|com\.google\.android\.backuptransport)$/;
-const AC_OEM_INSTALLER = /^(com\.samsung\.|com\.sec\.|com\.android\.preinstall|com\.google\.android\.(gms|feedback|setupwizard)|android$)/;
+// Also preload installers that put Play Store apps on new phones: Meta's App Manager (Instagram/Facebook on Samsungs),
+// Digital Turbine / Aura (carrier phones), and the Motorola / OnePlus / Xiaomi / Huawei / LG / Oppo stores.
+const AC_OEM_INSTALLER = /^(com\.samsung\.|com\.sec\.|com\.android\.preinstall|com\.google\.android\.(gms|feedback|setupwizard)|android$|com\.facebook\.(system|appmanager|services)$|com\.dti\.|com\.digitalturbine\.|com\.aura\.|com\.motorola\.|com\.oneplus\.|com\.xiaomi\.(market|discover)$|com\.huawei\.appmarket$|com\.lge\.|com\.heytap\.market$|com\.oppo\.market$)/;
 function acIsPreloaded(x, setupMs) {
   if (x.system) return false;
   const inst = x.installer && x.installer !== "null" ? x.installer : "";
@@ -4655,6 +4656,7 @@ function acIsPreloaded(x, setupMs) {
 }
 function acTrustedSource(x) {
   const inst = x.installer && x.installer !== "null" ? x.installer : "";
+  if (inst && AC_SIDELOAD.test(inst)) return false;   // installed from a file (e.g. Samsung My Files) — never trusted, even with a com.sec. name
   return !inst || AC_STORE.test(inst) || AC_OEM_INSTALLER.test(inst) || AC_RESTORE.test(inst);
 }
 function acSetSafe(r, P = acPlat()) {
@@ -5151,7 +5153,8 @@ async function acApkIcon(pkg) {
 /* ----- table ----- */
 function acView() {
   const a = acState(), q = a.filter.trim().toLowerCase();
-  const v = acVisible().filter(x => !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
+  // Anything selected for removal stays on screen (at the top), whatever the checkboxes or the filter say.
+  const v = acVisible().filter(x => a.sel.has(x.pkg) || a.pinned.has(x.pkg) || !q || x.pkg.toLowerCase().includes(q) || (x.name || "").toLowerCase().includes(q));
   const get = x => a.sortK === "name" ? (x.name || x.pkg) : (x[a.sortK] ?? "");
   // Selected apps go first, whatever the sort. "Selected" = as of the last sort click / auto-select, so a row
   // doesn't jump away from under the mouse the moment you tick it.
@@ -5162,7 +5165,8 @@ function acView() {
     return (p > r ? 1 : p < r ? -1 : 0) * a.sortD;
   });
 }
-function acVisible() { const a = acState(); return a.apps.filter(x => !(!a.showSystem && x.system) && !(!a.showDefault && x.preloaded) && !(!a.showSafe && x.safe)); }
+// Selected apps (and ones just un-ticked, until the view changes, so a mis-click can be undone) are never hidden.
+function acVisible() { const a = acState(); return a.apps.filter(x => a.sel.has(x.pkg) || a.pinned.has(x.pkg) || (!(!a.showSystem && x.system) && !(!a.showDefault && x.preloaded) && !(!a.showSafe && x.safe))); }
 function acSort(k) { const a = acState(); a.sortD = a.sortK === k ? -a.sortD : (["size", "apk", "data", "installed", "updated", "lastUsed"].includes(k) ? -1 : 1); a.sortK = k; a.pinned = new Set(a.sel); render(); }
 function acRowClick(e, n) {
   const a = acState();
@@ -5353,7 +5357,7 @@ function renderAndroidCleaner() {
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})" oncontextmenu="acRowMenu(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? `<span class="ac-tag def" title="${x.onDefault ? "On the default apps list" : "Came with the phone (best guess)"}">default</span>` : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>` : "")(acAutoReason(x))}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? `<span class="ac-tag def" title="${x.onDefault ? "On the default apps list" : "Came with the phone (best guess)"}">default</span>` : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : x.onSafe && !x.onDefault ? `<span class="ac-tag auto" title="On the safe apps list, but this copy was installed by ${esc(x.installer || "?")} — not an app store — so it isn't trusted">not from a store</span>` : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>` : "")(acAutoReason(x))}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
       ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
@@ -5379,7 +5383,7 @@ function renderAndroidCleaner() {
         <button class="btn small ghost" onclick="acRestore()">Restore system app…</button>
         <button class="btn small ghost" onclick="acExport()">Export CSV</button>
         <span style="flex:1"></span>
-        <input id="ac-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="acState().filter = this.value; render()">
+        <input id="ac-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="acState().filter = this.value; acState().pinned = new Set(acState().sel); render()">
         <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length} shown${a.apps.length - acVisible().length ? ` · ${a.apps.length - acVisible().length} hidden` : ""}</span>
       </div>
       <div class="ac-table-wrap" data-keep-scroll="ac-table"><table class="ac-table">
@@ -5604,7 +5608,7 @@ function renderIosCleaner() {
         <span class="meter-note" title="iPhones don't let a computer see Apple's own apps, or when apps were installed or last used">App Store apps only</span>
         <button class="btn small ghost" onclick="acExport()">Export CSV</button>
         <span style="flex:1"></span>
-        <input id="ic-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="icS().filter = this.value; render()">
+        <input id="ic-filter" data-draft="1" class="admin-input" type="search" placeholder="Filter apps…" value="${esc(a.filter)}" oninput="icS().filter = this.value; icS().pinned = new Set(icS().sel); render()">
         <span class="meter-note">${a.sel.size} selected${a.sel.size ? " · " + acFmt(selSize) : ""} · ${v.length} shown${a.apps.length - acVisible().length ? ` · ${a.apps.length - acVisible().length} hidden` : ""}</span>
       </div>
       <div class="ac-table-wrap" data-keep-scroll="ic-table"><table class="ac-table">
