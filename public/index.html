@@ -1001,6 +1001,11 @@
   .app-tile:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
   .app-icon { position: relative; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font-size: 32px; box-shadow: 0 3px 8px rgba(0,0,0,.18); }
   .app-name { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.25; max-width: 130px; }
+  .mc-idle { margin: 6px 0 2px; display: flex; flex-direction: column; gap: 4px; }
+  .mc-idle .plat-ico, .ac-head .btn .plat-ico { vertical-align: -0.25em; }
+  .mc-plat-switch { display: flex; align-items: center; gap: 6px; margin: 4px 0 12px; font-weight: 700; font-size: 13px; }
+  .mc-plat-switch button { display: inline-flex; align-items: center; gap: 5px; border: var(--panel-border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 5px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+  .mc-plat-switch button.on { background: var(--primary-bg); color: var(--primary-text); border-color: var(--primary-border); }
   .plat-name { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .plat-ico { width: 1.35em; height: 1.35em; flex: none; display: inline-block; vertical-align: -0.15em; }
   .app-tile.locked { cursor: not-allowed; }
@@ -1840,6 +1845,8 @@ function applyRoute() {
   if (parts[0] === "schedule") { parts.splice(0, 1, "apps", "calendar"); }
   let tab = parts[0] || "day";
   if (!["day", "team", "apps", "settings", "reports", "admin"].includes(tab)) tab = "day";
+  if (tab === "apps" && (parts[1] === "android" || parts[1] === "ios")) { state.mcPlat = parts[1]; parts[1] = "mobile"; }   // old links
+  if (parts[0] === "admin" && (parts[1] === "android" || parts[1] === "ios")) { state.mcAdminPlat = parts[1]; parts[1] = "mobile"; }
   const app = tab === "apps" && parts[1] ? LR_APPS.find(a => a.key === parts[1]) : null;
   state.appOpen = app && app.can() ? app.key : null;
   if (state.appOpen) setTimeout(app.open, 0);
@@ -1853,7 +1860,7 @@ function applyRoute() {
   if (state.adminSection === "rs" && !state.rsCheck && !state.rsCheckLoading) setTimeout(runRsCheck, 0);
   if (state.adminSection === "rs") setTimeout(loadKeysInfo, 0);
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
-  if (state.adminSection === "android" || state.adminSection === "ios") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
+  if (state.adminSection === "mobile") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
   if (state.adminSection === "consult") setTimeout(ctOpen, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
@@ -3188,7 +3195,7 @@ function renderAdmin() {
   if (state.adminSection === "users") return renderAdminUsers();
   if (state.adminSection === "apps") return renderAdminApps();
   if (state.adminSection === "schedule") return renderAdminSchedule();
-  if (state.adminSection === "android" || state.adminSection === "ios") return renderAdminSafe();
+  if (state.adminSection === "mobile") return renderAdminSafe();
   if (state.adminSection === "consult") return renderAdminConsult();
   if (state.adminSection === "goals") return renderAdminGoals();
   if (state.adminSection === "auto") return renderAdminAuto();
@@ -3201,9 +3208,8 @@ function renderAdmin() {
 const ADMIN_APPS = [
   { key: "schedule", icon: "📅", label: "Calendar",        desc: "Google Calendar links for the Calendar app", group: "Employee Tools" },
   { key: "auto",     icon: "💳", label: "CC Report",       desc: "Automatic CC reports to Discord, Send buttons & message", group: "Employee Tools" },
-  { key: "android",  icon: "🧹", label: "Mobile Cleaner", plat: "android", desc: "Android: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
+  { key: "mobile",   icon: "🧹", label: "Mobile Cleaner",  desc: "Bad keywords, plus the Android and iPhone safe apps lists & apps removed before", group: "Service Tools" },
   { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill", group: "Service Tools" },
-  { key: "ios",      icon: "🧹", label: "Mobile Cleaner", plat: "ios", desc: "iPhone: bad keywords, safe apps list & apps removed before", group: "Service Tools" },
 ];
 const adminMenuItems = list => list.map(it => `
           <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
@@ -3239,7 +3245,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-80";
+const APP_BUILD = "52-81";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4455,7 +4461,37 @@ const platKey = P => (P === "ios" ? "ios" : "android");
 const cleanerName = (P = acPlat()) => `Mobile Cleaner (${platKey(P) === "ios" ? "iPhone" : "Android"})`;     // plain text
 const cleanerTitle = (P = acPlat()) => `<span class="plat-name">Mobile Cleaner ${PLAT_ICON[platKey(P)]}</span>`;   // with the icon
 // One set of code runs both cleaners: which one is on screen decides whose state you get.
-function acPlat() { return (state.tab === "admin" ? state.adminSection === "ios" : state.appOpen === "ios") ? "ios" : "android"; }
+// One "Mobile Cleaner" app: state.mcPlat = which phone it's showing (the last Connect button used).
+// Admin Console → App settings → Mobile Cleaner: state.mcAdminPlat = which phone's lists you're editing.
+function acPlat() { return (state.tab === "admin" ? state.mcAdminPlat === "ios" : state.mcPlat === "ios") ? "ios" : "android"; }
+const mcBusy = a => !!a.device || ["connecting", "launch", "auth", "loading"].includes(a.phase);
+function mcConnect(P) {
+  const other = acStateFor(P === "ios" ? "android" : "ios");
+  if (mcBusy(other)) return;
+  state.mcPlat = P; render();
+  P === "ios" ? icConnect() : acConnect(true);
+}
+// Header buttons when no phone is connected: both platforms, Android first.
+function mcButtons(P) {
+  const a = acStateFor(P), usb = !!navigator.usb || !!window.__ANDROID_MOCK__;
+  const aBusy = mcBusy(acStateFor("android")), iBusy = mcBusy(acStateFor("ios"));
+  const and = `<button class="btn primary" onclick="mcConnect('android')" ${aBusy || iBusy || !usb ? "disabled" : ""} ${usb ? "" : `title="Android needs Chrome or Edge on a computer"`}>🔌 Connect Android ${PLAT_ICON.android}</button>`;
+  const iph = `<button class="btn primary" onclick="mcConnect('ios')" ${aBusy || iBusy ? "disabled" : ""}>🔌 Connect iPhone ${PLAT_ICON.ios}</button>`;
+  const extra = P === "android"
+    ? (usb && !aBusy && (acLastSerial() || a.phase === "error") ? `<button class="btn" onclick="state.mcPlat = 'android'; acConnect(false)" title="Connect to the same Android phone again — no picking">🔄 Reconnect</button>` : "")
+    : (iBusy ? `<button class="btn" onclick="icDisconnect()">Cancel</button>` : "");
+  return `${and}${iph}${extra}`;
+}
+function mcIdleNote() {
+  return `<div class="meter-note mc-idle">
+    <div>${PLAT_ICON.android} <b>Android:</b> turn on <b>USB debugging</b> (Settings → Developer options), plug it in, click <b>Connect Android</b> and pick it in the box Chrome shows. <a href="#" onclick="event.preventDefault(); acStateFor('android').showFree = !acStateFor('android').showFree; render()">Phone busy?</a></div>
+    ${acStateFor("android").showFree ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${acFreeHelp()}</div>` : ""}
+    <div>${PLAT_ICON.ios} <b>iPhone:</b> plug it in and unlock it, click <b>Connect iPhone</b>, and tap <b>Trust</b> on the iPhone if it asks. <a href="#" onclick="event.preventDefault(); icS().showHelp = !icS().showHelp; render()">First time on this computer?</a></div>
+    ${icS().showHelp ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${icHelp()}</div>` : ""}
+  </div>`;
+}
+function renderMobileCleaner() { return state.mcPlat === "ios" ? renderIosCleaner() : renderAndroidCleaner(); }
+function mcOpen() { acOpen(); icOpen(); }
 const acPD = (P = acPlat()) => ((state.acPD ||= {})[P] ||= {});     // per-platform safe list + auto-select rules
 function acState() { return acStateFor(acPlat()); }
 function acStateFor(P) {
@@ -4539,7 +4575,7 @@ function acAutoApply() {
   }
   return added;
 }
-function acRender() { acAutoApply(); if (state.tab === "apps" && ["android", "ios"].includes(state.appOpen)) { if (safeToRerender()) render(); else pendingRender = true; } }
+function acRender() { acAutoApply(); if (state.tab === "apps" && state.appOpen === "mobile") { if (safeToRerender()) render(); else pendingRender = true; } }
 function acLog(msg, cls, a = acState()) { a.log.push({ t: new Date().toLocaleTimeString(), msg, cls }); if (a.log.length > 300) a.log.shift(); acRender(); setTimeout(() => { const el = document.getElementById("ac-log"); if (el) el.scrollTop = 1e9; }, 0); }
 const acFmt = b => { if (b == null || b === 0) return ""; const u = ["B", "KB", "MB", "GB"]; let i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return b.toFixed(i ? 2 : 0) + " " + u[i]; };
 function acLoadTango() {
@@ -4575,9 +4611,10 @@ function acLastSerial() { try { return localStorage.getItem("lr.ac.lastSerial") 
 async function acAutoRetry() {   // after the fix: reconnect to the same phone without the picker
   const a = acState();
   if (acDev || !(a.autoRetryUntil > Date.now()) || ["connecting", "auth", "loading"].includes(a.phase)) return;
+  state.mcPlat = "android";
   await acConnect(false, true);
 }
-window.addEventListener("focus", () => { if (state.tab === "apps" && state.appOpen === "android") acAutoRetry(); });
+window.addEventListener("focus", () => { if (state.tab === "apps" && state.appOpen === "mobile" && acPlat() === "android") acAutoRetry(); });
 async function acCopyFree() { acArmAutoRetry(); try { await navigator.clipboard.writeText(AC_FREE_CMD); showToast("Copied — now Win+R, Ctrl+V, Enter. Come back here and it reconnects."); } catch (e) { prompt("Copy this:", AC_FREE_CMD); } }
 const AC_STUCK = "The phone's USB connection got stuck (this happens right after another program lets go of it). Unplug the phone, plug it back in, then click Reconnect.";
 const acSleep = ms => new Promise(r => setTimeout(r, ms));
@@ -4802,21 +4839,28 @@ function renderAdminRemoved() {
   const q = (f.rq || "").trim().toLowerCase();
   const rem = r.removed.filter(x => !q || x.pkg.toLowerCase().includes(q) || x.name.toLowerCase().includes(q));
   return `<div class="panel">
-    <h2>🗑 Removed before <span class="meter-note" style="display:inline">${r.removed.length} app${r.removed.length === 1 ? "" : "s"}</span></h2>
+    <h2>🗑 Removed before — ${acPlat() === "ios" ? "iPhone" : "Android"} <span class="meter-note" style="display:inline">${r.removed.length} app${r.removed.length === 1 ? "" : "s"}</span></h2>
     <div class="meter-note">Every app ${cleanerName()} has uninstalled. They're ticked automatically on the next phone (unless they're safe-list, default or system apps). ✕ forgets one, if it was removed by mistake.</div>
     ${r.removed.length > 8 ? `<input id="rm-q" data-draft="1" class="admin-input" style="width:100%;margin-top:10px" type="search" placeholder="Search removed apps…" value="${esc(f.rq || "")}" oninput="state.safeAdmin.rq = this.value; render()">` : ""}
     ${r.removed.length ? `<div class="ac-safelist" data-keep-scroll="rm-list" style="max-height:40vh">${rem.map(x => `<div><span>${esc(x.name || x.pkg)} <span class="meter-note">· removed ${x.times}×</span></span><span><code>${esc(x.pkg)}</code> <button class="bt-del" onclick="forgetRemoved(${jsArg(x.pkg)})" title="Forget this one">✕</button></span></div>`).join("") || `<div class="meter-note">No matches.</div>`}</div>` : `<div class="meter-note" style="margin-top:8px">Nothing yet.</div>`}
   </div>`;
 }
 function renderAdminSafe() {
-  return `${backCrumb()}<div class="admin-page-title">${cleanerTitle()} settings</div>` + renderAdminKeywords() + renderAdminSafeList() + renderAdminRemoved();
+  const P = acPlat(), tab = k => `<button class="${P === k ? "on" : ""}" onclick="mcAdminPick('${k}')">${PLAT_ICON[k]} ${k === "ios" ? "iPhone" : "Android"}</button>`;
+  return `${backCrumb()}<div class="admin-page-title">🧹 Mobile Cleaner settings</div>` + renderAdminKeywords()
+    + `<div class="mc-plat-switch"><span>Lists for:</span>${tab("android")}${tab("ios")}</div>` + renderAdminSafeList() + renderAdminRemoved();
+}
+function mcAdminPick(P) {
+  state.mcAdminPlat = P; state.safeAdmin.q = ""; state.safeAdmin.rq = "";
+  acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error"));
+  render();
 }
 function renderAdminSafeList() {
   const f = state.safeAdmin, S = acPD().safe, list = S?.apps, ios = acPlat() === "ios";
   if (!list) return `<div class="panel"><h2>✅ Safe apps</h2><div class="meter-note">Loading…</div></div>`;
   const { by } = acSafeGroups(list);
   return `<div class="panel">
-    <h2>✅ Safe apps <span class="meter-note" style="display:inline">${list.length} apps · ${S.custom ? "edited" : "built-in list"}</span></h2>
+    <h2>✅ Safe apps — ${ios ? "iPhone" : "Android"} <span class="meter-note" style="display:inline">${list.length} apps · ${S.custom ? "edited" : "built-in list"}</span></h2>
     <div class="meter-note">${ios ? `Well-known apps from big companies. In ${cleanerName("ios")} they're tagged “safe”, unticking “Show safe apps” hides them, and they're never ticked automatically.`
       : `Well-known apps from big companies. In ${cleanerName("android")} they're tagged “safe”, and unticking “Show safe apps” hides them. An app only counts as safe when it came from an app store or with the phone — never a copy installed from a file, since malware sometimes borrows a famous app's package name.`}</div>
     <div class="safe-add">
@@ -4840,7 +4884,7 @@ function acSafePopup() {
   if (!list) return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal ac-modal">Loading…</div></div>`;
   return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal" role="dialog" style="width:min(560px,100%)">
     <h3>Safe apps list <span class="meter-note">(${list.length})</span></h3>
-    <div class="ac-q">${ios ? "Well-known apps from big companies — never ticked automatically." : "Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file."} Unticking “Show safe apps” hides them.${state.currentUser.admin ? ` Edit it in Admin Console → App settings → ${cleanerName()}.` : ""}</div>
+    <div class="ac-q">${ios ? "Well-known apps from big companies — never ticked automatically." : "Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file."} Unticking “Show safe apps” hides them.${state.currentUser.admin ? ` Edit it in Admin Console → App settings → Mobile Cleaner.` : ""}</div>
     <input id="ac-safe-q" data-draft="1" class="admin-input" style="width:100%" type="search" placeholder="Search apps…" value="${esc(m.q)}" oninput="state.acSafeModal.q = this.value; render()">
     <div class="ac-safescroll" data-keep-scroll="ac-safelist">${acSafeGroupsHtml(list, m.q, false)}</div>
     <div class="sc-mfoot"><button class="btn" onclick="state.acSafeModal = null; render()">Close</button></div></div></div>`;
@@ -5094,7 +5138,7 @@ async function acFinish() {
 function renderAndroidCleaner() {
   const a = acState();
   const usb = !!navigator.usb || !!window.__ANDROID_MOCK__;
-  if (!usb) return `<div class="panel"><h2>${cleanerTitle("android")}</h2><div class="meter-note">This app talks to the phone over USB, which only <b>Chrome</b> or <b>Edge</b> on a computer can do. Open the tracker in one of those.</div></div>`;
+  if (!usb) return `<div class="panel ac-panel"><div class="ac-head"><h2>Mobile Cleaner</h2>${mcButtons("android")}</div><div class="meter-note">Android phones need <b>Chrome</b> or <b>Edge</b> on a computer (they talk to the phone over USB). iPhones work in any browser.</div></div>`;
   const v = acView(), dev = a.device;
   const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
   const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
@@ -5110,15 +5154,14 @@ function renderAndroidCleaner() {
   return `
     <div class="panel ac-panel">
       <div class="ac-head">
-        <h2>${cleanerTitle("android")}</h2>
+        <h2>${dev ? cleanerTitle("android") : "Mobile Cleaner"}</h2>
         ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model && dev.model !== dev.name ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${dev.imei ? `IMEI ${esc(dev.imei)} · ` : ""}S/N ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="acDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
-          : `<button class="btn primary" onclick="acConnect(true)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""}>🔌 Connect phone</button>
-             ${acLastSerial() || a.phase === "error" ? `<button class="btn" onclick="acConnect(false)" ${["connecting", "auth", "loading"].includes(a.phase) ? "disabled" : ""} title="Connect to the same phone again — no picking">🔄 Reconnect</button>` : ""}`}
+          : mcButtons("android")}
         ${status ? `<span class="ac-status">${status}</span>` : ""}
       </div>
       ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === AC_BUSY || a.error === AC_STUCK ? acFreeHelp() : ""}</div>` : ""}
-      ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the phone in with <b>USB debugging</b> on (Settings → Developer options), then click <b>Connect phone</b> and pick it in the box Chrome shows. <a href="#" onclick="event.preventDefault(); acState().showFree = !acState().showFree; render()">Phone busy?</a></div>${acState().showFree ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${acFreeHelp()}</div>` : ""}` : ""}
+      ${!dev && a.phase !== "error" ? mcIdleNote() : ""}
       ${ticket}
       ${dev ? `<div class="ac-bar">
         <button class="btn small" onclick="acLoadApps()" ${a.busy ? "disabled" : ""}>⟳ Refresh</button>
@@ -5334,15 +5377,14 @@ function renderIosCleaner() {
   return `
     <div class="panel ac-panel">
       <div class="ac-head">
-        <h2>${cleanerTitle("ios")}</h2>
+        <h2>${dev ? cleanerTitle("ios") : "Mobile Cleaner"}</h2>
         ${dev ? `<span class="ac-dev">📱 <b>${esc(dev.name)}</b>${dev.model ? ` <span class="meter-note">${esc(dev.model)}</span>` : ""} <span class="meter-note">· ${dev.ios ? `iOS ${esc(dev.ios)} · ` : ""}${dev.imei ? `IMEI ${esc(dev.imei)} · ` : ""}S/N ${esc(dev.serial)}</span></span>
           <button class="btn small" onclick="icDisconnect()" ${a.busy ? "disabled" : ""}>Disconnect</button>`
-          : `<button class="btn primary" onclick="icConnect()" ${waiting ? "disabled" : ""}>🔌 Connect iPhone</button>
-             ${waiting ? `<button class="btn" onclick="icDisconnect()">Cancel</button>` : ""}`}
+          : mcButtons("ios")}
         ${status ? `<span class="ac-status">${status}</span>` : ""}
       </div>
       ${a.phase === "error" && a.error ? `<div class="ac-error">${esc(a.error)}${a.error === IC_NOHELPER ? icHelp() : a.error === IC_BLOCKED ? icBlockedHelp() : ""}</div>` : ""}
-      ${!dev && a.phase !== "error" ? `<div class="meter-note" style="margin:6px 0 2px">Plug the iPhone in with a USB cable and unlock it, then click <b>Connect iPhone</b>. Tap <b>Trust</b> on the iPhone if it asks. <a href="#" onclick="event.preventDefault(); icS().showHelp = !icS().showHelp; render()">First time on this computer?</a></div>${a.showHelp ? `<div class="ac-error" style="color:var(--text-primary);border-color:var(--grid);background:var(--surface-2)">${icHelp()}</div>` : ""}` : ""}
+      ${!dev && a.phase !== "error" && !waiting ? mcIdleNote() : ""}
       ${ticket}
       ${dev ? `<div class="ac-bar">
         <button class="btn small" onclick="icLoadApps()" ${a.busy ? "disabled" : ""}>⟳ Refresh</button>
@@ -5766,9 +5808,8 @@ function renderAdminConsult() {
 const LR_APP_ROWS = ["Employee Tools", "Service Tools"];
 const LR_APPS = [
   { key: "calendar", row: "Employee Tools", name: "Calendar", icon: "📅", color: "#1596d1", can: () => true, render: () => renderSchedule(), open: () => loadSchedule() },
-  { key: "android", row: "Service Tools", name: "Mobile Cleaner", plat: "android", icon: "🧹", color: "#3ddc84", can: () => true, render: () => renderAndroidCleaner(), open: () => acOpen() },
+  { key: "mobile", row: "Service Tools", name: "Mobile Cleaner", icon: "🧹", color: "#14a3a8", can: () => true, render: () => renderMobileCleaner(), open: () => mcOpen() },
   { key: "consult", row: "Service Tools", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
-  { key: "ios", row: "Service Tools", name: "Mobile Cleaner", plat: "ios", icon: "🧹", color: "#0a84ff", can: () => true, render: () => renderIosCleaner(), open: () => icOpen() },
   { key: "cards", row: "Employee Tools", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
