@@ -18,7 +18,7 @@ const keyFor = me => decryptSecret(me.rs_api_key_enc) || undefined;
 import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
-import { ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps, autoRules, editKeywords, rememberRemoved, forgetRemoved, checklistNoteText } from "../../lib/android.mjs";
+import { ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps, classifyApp, autoRules, editKeywords, rememberRemoved, forgetRemoved, checklistNoteText } from "../../lib/android.mjs";
 import { consultConfig, searchProducts, setConsultProduct, openInvoice, billConsult } from "../../lib/consult.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
@@ -148,6 +148,7 @@ export default async (req, context) => {
           case "/admin/schedule-cal":       return json(await setScheduleCal(body));
           case "/admin/gcal-robot":         return json(await saveRobot(body));
           case "/admin/android-safe":       return json(await editSafeApps(body));
+          case "/admin/android-classify":   return json(await classifyApp(body));
         }
       }
     }
