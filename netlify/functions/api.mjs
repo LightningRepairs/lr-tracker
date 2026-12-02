@@ -121,6 +121,7 @@ export default async (req, context) => {
         case "/android/app-info":      return json(await appInfo(body.pkgs));
         case "/android/cleanup":       return json(await androidCleanup(me, body));
         case "/android/checklist":     return json(await androidChecklist(me, body));
+        case "/android/forget-removed": return json(await forgetRemoved(body.pkg, body.platform));   // any staff, from the scanner
         case "/consult/bill":          return json(await billConsult(me, body, { invoiceKey: keyFor(me) }));
         case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
         case "/schedule/pto":          return json(await requestPto(me, body));

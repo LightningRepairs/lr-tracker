@@ -856,6 +856,8 @@
   .pub-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; }
   .pub-field span { display: flex; align-items: center; gap: 4px; font-weight: 700; }
   .pub-field input, .pub-field select { width: 100%; font: inherit; font-size: 15px; font-weight: 400; padding: 7px 9px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
+  .ac-forget { margin-left: 6px; font: inherit; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); cursor: pointer; vertical-align: 1px; }
+  .ac-forget:hover { color: #a32121; border-color: #a32121; }
   .ac-tag.auto { background: #fde2e1; color: #a32121; }
   .ac-opt { display: inline-flex; align-items: center; gap: 4px; }
   .ac-info { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 700 11px Georgia, serif; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -3367,7 +3369,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-86";
+const APP_BUILD = "52-87";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4691,7 +4693,7 @@ function acSetAuto(r, P = acPlat()) { const d = acPD(P); d.auto = { keywords: r.
 function acAutoReason(x) {
   const r = acPD().auto;
   if (!r || x.system || x.safe || x.preloaded) return null;
-  if (r.removed.has(x.pkg)) return { tag: "removed before", why: `Removed from another phone with ${cleanerName()} before` };
+  if (r.removed.has(x.pkg)) return { tag: "removed before", removedBefore: true, why: `Removed from another phone with ${cleanerName()} before` };
   // Match on the app's real name once we have it; for apps with no name anywhere, on the package name.
   const label = x.name || (x.infoDone || acState().infoSettled ? x.pkg : "");
   if (!label) return null;
@@ -4952,6 +4954,16 @@ async function kwEdit(body) {
 }
 async function kwAdd() { const f = state.safeAdmin; if (await kwEdit({ add: f.kw || "" })) { f.kw = ""; render(); } }
 function kwReset() { if (confirm("Go back to the built-in keyword list?")) kwEdit({ reset: true }); }
+// From the scanner (any staff): one-off removals shouldn't auto-select that app forever.
+async function acForgetRemoved(pkg) {
+  const a = acState(), x = a.apps.find(y => y.pkg === pkg);
+  try {
+    acSetAuto(await api("/android/forget-removed", { pkg, platform: acPlat() }));
+    if (!acAutoReason(x || { pkg })) a.sel.delete(pkg);          // still selected only if a bad keyword matches too
+    showToast(`${x?.name || pkg} won't be auto-selected any more`);
+  } catch (e) { showToast(e.message, "error"); }
+  acRender(); render();
+}
 async function forgetRemoved(pkg) {
   try { acSetAuto(await api("/admin/android-forget", { pkg, platform: acPlat() })); } catch (e) { showToast(e.message, "error"); }
   render();
@@ -5357,7 +5369,7 @@ function renderAndroidCleaner() {
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})" oncontextmenu="acRowMenu(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? `<span class="ac-tag def" title="${x.onDefault ? "On the default apps list" : "Came with the phone (best guess)"}">default</span>` : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : x.onSafe && !x.onDefault ? `<span class="ac-tag auto" title="On the safe apps list, but this copy was installed by ${esc(x.installer || "?")} — not an app store — so it isn't trusted">not from a store</span>` : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>` : "")(acAutoReason(x))}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.system ? '<span class="ac-tag" title="Part of Android — removing it can break the phone">system</span>' : x.preloaded ? `<span class="ac-tag def" title="${x.onDefault ? "On the default apps list" : "Came with the phone (best guess)"}">default</span>` : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list, from an app store">safe</span>' : x.onSafe && !x.onDefault ? `<span class="ac-tag auto" title="On the safe apps list, but this copy was installed by ${esc(x.installer || "?")} — not an app store — so it isn't trusted">not from a store</span>` : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>${r.removedBefore && !state.publicMode ? `<button type="button" class="ac-forget" onclick="event.stopPropagation(); acForgetRemoved(${jsArg(x.pkg)})" title="Stop auto-selecting this app on every phone (takes it off the removed-before list)">✕ Remove from list</button>` : ""}` : "")(acAutoReason(x))}</div>${x.name ? `<div class="ac-pk">${esc(x.pkg)}</div>` : ""}</div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num" title="${x.data != null ? `APK ${acFmt(x.apk)} · Data ${acFmt(x.data)} · Cache ${acFmt(x.cache)}` : ""}">${acFmt(x.size)}</td>
       ${[x.installed, x.updated, x.lastUsed].map(d => d ? `<td class="ac-dt">${esc(d)}</td>` : `<td class="ac-dt never">—</td>`).join("")}</tr>`).join("");
@@ -5585,7 +5597,7 @@ function renderIosCleaner() {
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})" oncontextmenu="acRowMenu(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
-      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.preloaded ? '<span class="ac-tag def" title="On the default apps list">default</span>' : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list">safe</span>' : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>` : "")(acAutoReason(x))}</div><div class="ac-pk">${esc(x.pkg)}</div></div></div></td>
+      <td><div class="ac-app">${acIcon(x)}<div style="min-width:0"><div class="ac-nm">${esc(x.name || x.pkg)}${x.preloaded ? '<span class="ac-tag def" title="On the default apps list">default</span>' : ""}${x.safe ? '<span class="ac-tag safe" title="On the safe apps list">safe</span>' : ""}${(r => r ? `<span class="ac-tag auto" title="${esc(r.why)}">⚠ ${esc(r.tag)}</span>${r.removedBefore && !state.publicMode ? `<button type="button" class="ac-forget" onclick="event.stopPropagation(); acForgetRemoved(${jsArg(x.pkg)})" title="Stop auto-selecting this app on every phone (takes it off the removed-before list)">✕ Remove from list</button>` : ""}` : "")(acAutoReason(x))}</div><div class="ac-pk">${esc(x.pkg)}</div></div></div></td>
       <td>${esc(x.version)}</td>
       <td class="ac-num">${acFmt(x.apk)}</td><td class="ac-num">${acFmt(x.data)}</td><td class="ac-num"><b>${acFmt(x.size)}</b></td></tr>`).join("");
   return `
