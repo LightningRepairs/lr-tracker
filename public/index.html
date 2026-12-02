@@ -3367,7 +3367,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-83";
+const APP_BUILD = "52-84";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5183,7 +5183,8 @@ function acRowMenu(e, n) {
 function acCloseMenu() { if (state.acMenu) { state.acMenu = null; render(); } }
 document.addEventListener("click", e => { if (state.acMenu && !e.target.closest(".ac-menu")) acCloseMenu(); }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") acCloseMenu(); });
-window.addEventListener("scroll", () => acCloseMenu(), true);
+// Close on the user's own scrolling only — re-renders restore scroll boxes, which fires "scroll" and used to shut the menu at once.
+for (const ev of ["wheel", "touchmove", "resize"]) window.addEventListener(ev, () => acCloseMenu(), { capture: true, passive: true });
 function acMenuHtml() {
   const m = state.acMenu; if (!m) return "";
   const a = acState(), x = a.apps.find(y => y.pkg === m.pkg); if (!x) return "";
