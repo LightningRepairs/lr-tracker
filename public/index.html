@@ -852,6 +852,10 @@
   .ac-menu-item:hover:not(:disabled) { background: var(--surface-2); }
   .ac-menu-item:disabled { color: var(--text-muted); cursor: default; }
   .ac-menu-note { font-size: 11.5px; color: var(--text-muted); padding: 4px 10px 6px; }
+  .pub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; }
+  .pub-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; }
+  .pub-field span { display: flex; align-items: center; gap: 4px; font-weight: 700; }
+  .pub-field input, .pub-field select { width: 100%; font: inherit; font-size: 15px; font-weight: 400; padding: 7px 9px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
   .ac-tag.auto { background: #fde2e1; color: #a32121; }
   .ac-opt { display: inline-flex; align-items: center; gap: 4px; }
   .ac-info { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-secondary); background: transparent; color: var(--text-secondary); font: italic 700 11px Georgia, serif; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -934,6 +938,7 @@
   .admin-page-title { font-size: 16px; font-weight: 800; margin: 0 0 12px; }
   .apps-row + .apps-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--grid); }
   .apps-row h3 { font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); margin: 0 0 4px; }
+  .pub-list { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.6; }
   .kw-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
   .kw-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); font-size: 13px; font-weight: 600; }
   .kw-chip button { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 0 4px; }
@@ -1590,17 +1595,65 @@ setInterval(() => {
 }, 1000);
 // Background refresh so the team view / RS tickets stay current.
 setInterval(() => {
-  if (state.screen !== "app" || document.hidden) return;
+  if (state.screen !== "app" || document.hidden || state.publicMode) return;
   loadState().catch(e => console.warn(e));
   if (state.tab === "reports") loadReportLive();
   if (calendarOpen() && Date.now() - (state.schedLoadedAt || 0) > 60000) loadSchedule();
 }, POLL_MS);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.screen === "app") loadState().catch(() => {});
+  if (!document.hidden && state.screen === "app" && !state.publicMode) loadState().catch(() => {});
 });
 document.addEventListener("focusout", () => {
   setTimeout(() => { if (pendingRender && safeToRerender()) render(); }, 0);
 });
+
+/* ---------- 📄 Tiny PDF writer (text only, Helvetica, US Letter) — for the plain public reports ----------
+   lines: [{ t: "text", size?: 11, bold?: true, gap?: extra points before }]. Long lines wrap; pages break. */
+function pdfFromLines(lines) {
+  const W = 612, H = 792, M = 54, maxW = W - 2 * M;
+  const enc = s => String(s).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...")
+    .replace(/→/g, "->").replace(/·/g, "-").replace(/✓|✔/g, "x").replace(/[^\x20-\x7E\xA0-\xFF]/g, "");
+  const esc = s => enc(s).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const width = (s, size, bold) => enc(s).length * size * (bold ? 0.56 : 0.52);   // close enough for wrapping Helvetica
+  const pages = [[]]; let y = H - M;
+  for (const ln of lines) {
+    const size = ln.size || 11, lh = size * 1.35;
+    const words = enc(ln.t ?? "").split(" "), out = []; let cur = "";
+    for (const w of words) { const nx = cur ? cur + " " + w : w; if (width(nx, size, ln.bold) > maxW && cur) { out.push(cur); cur = w; } else cur = nx; }
+    out.push(cur);
+    y -= ln.gap || 0;
+    for (const t of out) {
+      if (y - lh < M) { pages.push([]); y = H - M; }
+      y -= lh;
+      pages[pages.length - 1].push(`BT /${ln.bold ? "F2" : "F1"} ${size} Tf ${M} ${y.toFixed(1)} Td (${esc(t)}) Tj ET`);
+    }
+  }
+  const objs = [];
+  const add = body => { objs.push(body); return objs.length; };
+  const cat = add(null), pagesId = add(null);
+  const f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  const f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const kids = [];
+  for (const p of pages) {
+    const stream = p.join("\n");
+    const c = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+  }
+  objs[cat - 1] = `<< /Type /Catalog /Pages ${pagesId} 0 R >>`;
+  objs[pagesId - 1] = `<< /Type /Pages /Kids [${kids.map(k => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  let out = "%PDF-1.4\n", offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, "0") + " 00000 n \n").join("");
+  out += `trailer\n<< /Size ${objs.length + 1} /Root ${cat} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(out.length); for (let i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xff;
+  return new Blob([bytes], { type: "application/pdf" });
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const fileStamp = d => { const p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 /* ============ LOGIN ============
    🔐 Username + password once per computer per work week; then a 6-digit PIN on that computer.
@@ -1639,15 +1692,15 @@ function loginMode(m) { const l = L(); Object.assign(l, { mode: m, err: "", pin:
 const pinLen = () => (L().mode === "oldpin" ? 4 : 6);
 function pinPress(d) {
   const l = L();
-  if (!["pin", "oldpin"].includes(l.mode) || l.busy || l.pin.length >= pinLen()) return;
+  if (!["pin", "oldpin", "public"].includes(l.mode) || l.busy || l.pin.length >= pinLen()) return;
   l.pin += d; l.err = "";
-  if (l.pin.length === pinLen()) (l.mode === "pin" ? pinSubmit() : oldPinSubmit());
+  if (l.pin.length === pinLen()) (l.mode === "pin" ? pinSubmit() : l.mode === "public" ? publicSubmit() : oldPinSubmit());
   render();
 }
 function pinBack() { const l = L(); l.pin = l.pin.slice(0, -1); render(); }
 function pinClear() { const l = L(); l.pin = ""; l.err = ""; render(); }
 document.addEventListener("keydown", e => {
-  if (state.screen !== "login" || !["pin", "oldpin"].includes(L().mode)) return;
+  if (state.screen !== "login" || !["pin", "oldpin", "public"].includes(L().mode)) return;
   if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   if (/^[0-9]$/.test(e.key)) pinPress(e.key);
   else if (e.key === "Backspace") pinBack();
@@ -1690,6 +1743,22 @@ async function firstPinSubmit() {
   } catch (e) { l.err = e.message; }
   finally { l.busy = false; render(); }
 }
+// 🌐 Public access: one shared PIN → only the Service Tools, read-only, no RepairShopr.
+async function publicSubmit() {
+  const l = L(); l.busy = true; render();
+  try {
+    const r = await api("/login/public", { pin: l.pin });
+    state.token = r.token; store.set("lr_token", r.token); store.set("lr_public", "1");
+    l.pin = ""; enterPublic();
+  } catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
+  finally { l.busy = false; render(); }
+}
+function enterPublic() {
+  state.publicMode = true; state.me = "__public";
+  state.currentUser = { id: "__public", name: "Public access", initials: "🌐", color: "#4b6894", admin: false, positions: [] };
+  state.position = ""; state.screen = "app";
+  applyRoute(); render();
+}
 async function oldPinSubmit() {
   const l = L(); l.busy = true; render();
   try {
@@ -1728,7 +1797,8 @@ function renderLogin() {
         <select id="login-who" class="setting-select" onchange="loginWho(this.value); this.blur()">${l.people.map(x => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}${x.locked ? " 🔒" : ""}</option>`).join("")}<option value="__else">Someone else…</option></select></div>
       ${loginPad(6, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with email &amp; password</a></div>`;
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with email &amp; password</a>
+        <a href="#" onclick="event.preventDefault(); loginMode('public')">Public access (other shops)</a></div>`;
   } else if (l.mode === "password") {
     body = `<h1>Lightning Repairs — Sign in</h1>
       ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your email and password to unlock it.</div>` : ""}
@@ -1740,8 +1810,15 @@ function renderLogin() {
       </form>
       <div class="login-error">${esc(l.err)}</div>
       <div class="login-links">${l.people.length ? `<a href="#" onclick="event.preventDefault(); loginMode('pin')">← Back to PIN</a>` : ""}
-        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a></div>
+        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a>
+        <a href="#" onclick="event.preventDefault(); loginMode('public')">Public access (other shops)</a></div>
       ${l.locked ? `<div class="meter-note" style="margin-top:8px">Forgot your password? Ask Samuel to reset it.</div>` : ""}`;
+  } else if (l.mode === "public") {
+    body = `<h1>Public access — enter the PIN</h1>
+      <div class="meter-note" style="margin:-8px 0 10px">Service tools only (Mobile Scanner, Consult Timer). Ask Lightning Repairs for the PIN.</div>
+      ${loginPad(6, l.pin)}
+      <div class="login-error">${esc(l.err)}</div>
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode(L().people.length ? 'pin' : 'password')">← Back</a></div>`;
   } else if (l.mode === "oldpin") {
     body = `<h1>First time — enter your old 4-digit PIN</h1>${loginPad(4, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
@@ -1829,7 +1906,8 @@ async function pickPosition(pos) {
 
 function logout(expired) {
   state.token = null;
-  store.set("lr_token", null);
+  store.set("lr_token", null); store.set("lr_public", null);
+  if (state.publicMode) { state.publicMode = false; state.me = null; state.ct = null; state.ac = null; state.ic = null; state.acPD = {}; }
   state.currentUser = null;
   state.position = null;
   showLogin(expired === true ? "Session expired — sign in again" : "");
@@ -1854,9 +1932,10 @@ function applyRoute() {
   if (tab === "apps" && (parts[1] === "android" || parts[1] === "ios")) { state.mcPlat = parts[1]; parts[1] = "mobile"; }   // old links
   if (parts[0] === "admin" && (parts[1] === "android" || parts[1] === "ios")) { state.mcAdminPlat = parts[1]; parts[1] = "mobile"; }
   const app = tab === "apps" && parts[1] ? LR_APPS.find(a => a.key === parts[1]) : null;
-  state.appOpen = app && app.can() ? app.key : null;
+  state.appOpen = app && appOk(app) ? app.key : null;
   if (state.appOpen) setTimeout(app.open, 0);
   if ((tab === "admin" || tab === "reports") && !(state.currentUser && state.currentUser.admin)) tab = "day";
+  if (state.publicMode && !["apps", "settings"].includes(tab)) tab = "apps";
   if (tab === "reports") setTimeout(loadReportLive, 0);
   state.tab = tab;
   state.adminSection = tab === "admin" ? (parts[1] || null) : null;
@@ -1868,6 +1947,7 @@ function applyRoute() {
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
   if (state.adminSection === "mobile") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
   if (state.adminSection === "consult") setTimeout(ctOpen, 0);
+  if (state.adminSection === "public") setTimeout(loadPublicAccess, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
 function navigate() {
@@ -1884,6 +1964,15 @@ window.addEventListener("hashchange", () => {
 /* ---------- main app shell ---------- */
 function renderApp() {
   const u = state.currentUser;
+  if (state.publicMode) return `
+    <div class="topbar">
+      <div class="tabs">
+        <button class="tab ${state.tab==='apps'?'active':''}" onclick="setTab('apps')">LR Apps</button>
+        <button class="tab ${state.tab==='settings'?'active':''}" onclick="setTab('settings')">Settings</button>
+      </div>
+      <div class="who"><span class="pos-badge">🌐 Public access</span><button class="btn ghost small logout-btn" onclick="logout()">Log out</button></div>
+    </div>
+    <main class="content">${state.tab === "apps" ? renderApps() : renderSettings()}</main>`;
   const isAdmin = !!u.admin;
   const myPositions = u.positions;
   const canSwitch = myPositions.length > 1;
@@ -3194,12 +3283,14 @@ const ADMIN_MENU = [
   { key: "apps",     icon: "📱", label: "App settings",           desc: "Settings for each LR App — Calendar, CC Report, Consult Timer, Mobile Scanner" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
+  { key: "public",   icon: "🌐", label: "Public access",          desc: "A shared PIN so other shops can use the Service Tools (no RepairShopr, read-only lists)" },
   { key: "rs",       icon: "🔌", label: "RepairShopr connection", desc: "Check the API link, statuses & Issue Types" },
 ];
 function renderAdmin() {
   if (!state.adminSection) return renderAdminMenu();
   if (state.adminSection === "users") return renderAdminUsers();
   if (state.adminSection === "apps") return renderAdminApps();
+  if (state.adminSection === "public") return renderAdminPublic();
   if (state.adminSection === "schedule") return renderAdminSchedule();
   if (state.adminSection === "mobile") return renderAdminSafe();
   if (state.adminSection === "consult") return renderAdminConsult();
@@ -3226,6 +3317,31 @@ const adminMenuItems = list => list.map(it => `
             </span>
             <span class="admin-menu-chevron">&rsaquo;</span>
           </button>`).join("");
+async function loadPublicAccess() { try { state.pubAccess = await api("/admin/public-access"); } catch (e) { showToast(e.message, "error"); } render(); }
+async function savePublicPin(off) {
+  const pin = (state.pubPinDraft || "").trim();
+  if (!off && !/^[0-9]{6}$/.test(pin)) { showToast("The PIN must be 6 digits", "error"); return; }
+  if (off && !confirm("Turn public access off? Anyone signed in with it gets signed out.")) return;
+  try { state.pubAccess = await api("/admin/public-pin", off ? { off: true } : { pin }); state.pubPinDraft = ""; showToast(off ? "Public access is off" : "Public PIN saved"); }
+  catch (e) { showToast(e.message, "error"); }
+  render();
+}
+function renderAdminPublic() {
+  const a = state.pubAccess;
+  return `<div class="panel">${backCrumb()}<h2>🌐 Public access</h2>
+    <div class="meter-note">One shared 6-digit PIN for other shops (and friends helping test). On the sign-in screen they pick <b>Public access (other shops)</b>. They get <b>only the Service Tools</b> — Mobile Scanner and Consult Timer — plus the theme setting:</div>
+    <ul class="pub-list">
+      <li>Nothing from RepairShopr: no tickets, no notes, no invoices.</li>
+      <li>Mobile Scanner uses your current safe, default and bad-keyword lists and your “removed before” list — but can't change any of them, and what they remove isn't saved. At the end they can download a plain PDF report.</li>
+      <li>Consult Timer uses their own pricing (saved in their browser) and gives a plain PDF report.</li>
+    </ul>
+    <div class="meter-note">Status: ${a ? (a.on ? `<b>On</b> since ${esc(new Date(a.since).toLocaleDateString())}` : "<b>Off</b>") : "Loading…"}</div>
+    <div class="safe-add"><input id="pub-pin" data-draft="1" class="admin-input" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="New 6-digit PIN" value="${esc(state.pubPinDraft || "")}" oninput="state.pubPinDraft = this.value" style="width:160px">
+      <button class="btn small primary" onclick="savePublicPin(false)">${a?.on ? "Change PIN" : "Turn on with this PIN"}</button>
+      ${a?.on ? `<button class="btn small ghost" onclick="savePublicPin(true)">Turn off</button>` : ""}</div>
+    <div class="meter-note">Changing the PIN doesn't sign out people already in (that lasts up to 12 hours); turning it off does.</div>
+  </div>`;
+}
 function renderAdminApps() {
   const groups = [...new Set(ADMIN_APPS.map(x => x.group))];
   return `<div class="panel">${backCrumb()}<h2>📱 App settings</h2>
@@ -3251,7 +3367,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-82";
+const APP_BUILD = "52-83";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4735,6 +4851,7 @@ async function acReadImeis() {
 
 /* ----- ticket: required before anything can be selected ----- */
 async function acFindTicket(a = acState()) {
+  if (state.publicMode) { a.ticket = { id: null, num: "", customer: "", subject: "", public: true }; a.ticketStep = "ok"; a.candidates = []; acRender(); return; }
   a.ticket = null; a.candidates = [];
   a.ticketStep = "lookup"; acRender();
   try {
@@ -5057,6 +5174,7 @@ function acRowClick(e, n) {
 }
 /* ----- right-click an app: put it on the safe list or the default list (admins) ----- */
 function acRowMenu(e, n) {
+  if (state.publicMode) return;          // public access can't change the lists
   e.preventDefault();
   const x = acView()[n]; if (!x) return;
   state.acMenu = { pkg: x.pkg, x: Math.min(e.clientX, window.innerWidth - 270), y: Math.min(e.clientY, window.innerHeight - 170) };
@@ -5107,9 +5225,9 @@ async function acUninstall() {
   if (!confirm(`Uninstall ${list.length} app${list.length === 1 ? "" : "s"} from ${a.device.name}?\n\n${list.slice(0, 25).map(nm).join("\n")}${list.length > 25 ? "\n…" : ""}` +
     (sys.length ? `\n\n⚠ ${sys.length} SYSTEM app${sys.length === 1 ? "" : "s"} (part of Android — can break the phone):\n${sys.slice(0, 15).map(nm).join("\n")}` : "") +
     (def.length ? `\n\n⚠ ${def.length} app${def.length === 1 ? "" : "s"} that came with the phone — settings or saved data in ${def.length === 1 ? "it" : "them"} can be lost:\n${def.slice(0, 15).map(nm).join("\n")}` : "") +
-    `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`)) return;
+    (a.ticket.public ? "" : `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`))) return;
   a.busy = true; render();
-  const removed = [];
+  const removed = [], failed = [];
   for (const p of list) {
     if (!AC_PKG.test(p)) { acLog(`${p}: invalid package name`, "bad"); continue; }
     const x = byPkg.get(p);
@@ -5119,9 +5237,11 @@ async function acUninstall() {
     const ok = /Success/.test(out);
     acLog(`${nm(p)}: ${out || "no answer"}`, ok ? "ok" : "bad");
     if (ok) { removed.push({ pkg: p, name: x?.name || "", system: !!x?.system }); a.apps = a.apps.filter(y => y.pkg !== p); a.sel.delete(p); acRender(); }
+    else failed.push({ pkg: p, name: x?.name || "", error: out || "no answer" });
   }
   a.busy = false;
-  if (removed.length) {
+  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "android" }; a.checks = {}; }
+  else if (removed.length) {
     try {
       const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: a.keepData });
       acLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
@@ -5184,6 +5304,28 @@ setInterval(() => {   // counts the Done button down without re-rendering the pa
   if (b.textContent !== label) b.textContent = label;
   if (b.disabled === ready) b.disabled = !ready;
 }, 250);
+// Public: no ticket note — optionally a plain PDF of what was removed and checked, then leave the app.
+function acPublicClose(download) {
+  const a = acState(), d = a.done; if (!d) return;
+  if (download) {
+    const now = new Date(), ios = d.plat === "ios", dev = d.device || {};
+    const checked = acChecks(a).filter((_, i) => a.checks[i]);
+    const L2 = [{ t: "Phone cleanup report", size: 18, bold: true },
+      { t: now.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), size: 10 },
+      { t: "Phone", bold: true, gap: 10 },
+      { t: [dev.name, dev.model && dev.model !== dev.name ? dev.model : "", ios ? (dev.ios ? `iOS ${dev.ios}` : "iPhone") : "Android"].filter(Boolean).join(" - ") },
+      ...(dev.serial ? [{ t: `Serial: ${dev.serial}` }] : []), ...(dev.imei ? [{ t: `IMEI: ${dev.imei}` }] : []),
+      { t: `Apps removed (${d.removed.length})`, bold: true, gap: 10 },
+      ...d.removed.map(x => ({ t: `- ${x.name ? `${x.name} (${x.pkg})` : x.pkg}` })),
+      ...(d.failed.length ? [{ t: `Could not remove (${d.failed.length})`, bold: true, gap: 10 }, ...d.failed.map(x => ({ t: `- ${x.name ? `${x.name} (${x.pkg})` : x.pkg}: ${x.error}` }))] : []),
+      { t: "Checks done", bold: true, gap: 10 },
+      ...(checked.length ? checked.map(c => ({ t: `- ${c}` })) : [{ t: "- None ticked" }])];
+    downloadBlob(pdfFromLines(L2), `phone-cleanup-${fileStamp(now)}.pdf`);
+  }
+  a.done = null; a.checks = {}; a.checkInfo = {};
+  a.plat === "ios" ? icDisconnect() : acDisconnect();
+  closeApp();
+}
 async function acFinish() {
   const a = acState();
   if (!a.done || !acDoneReady() || a.done.posting) return;
@@ -5206,7 +5348,7 @@ function renderAndroidCleaner() {
   const selSize = a.apps.filter(x => a.sel.has(x.pkg)).reduce((s, x) => s + (x.size || 0), 0);
   const status = { idle: "", connecting: "Connecting…", auth: "📱 Check the phone — tap <b>Allow</b> on “Allow USB debugging?”", loading: "Reading apps…", ready: "", error: "" }[a.phase] || "";
   let ticket = "";
-  if (dev && a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
+  if (dev && a.ticket && !a.ticket.public) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})" oncontextmenu="acRowMenu(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
@@ -5254,12 +5396,15 @@ function acModals(a, dev) {
     ${state.acSafeModal ? acSafePopup() : ""}
     ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
       <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
-      <div class="meter-note">The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:</div>
+      <div class="meter-note">${a.ticket?.public ? "Before you hand the phone back:" : `The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:`}</div>
       <div class="ac-checks">${acChecks(a).map((label, i) => { const info = acCheckInfo(a, i), open = a.checkInfo?.[i];
         return `<div class="ac-checkrow"><label><input type="checkbox" ${a.checks[i] ? "checked" : ""} onchange="acCheck(${i}, this.checked)"> <span>${esc(label)}${info ? ` <button type="button" class="ac-info${open ? " on" : ""}" onclick="event.preventDefault(); event.stopPropagation(); acToggleCheckInfo(${i})" title="What's this?" aria-label="What's this?" aria-expanded="${open ? "true" : "false"}">i</button>` : ""}</span></label></div>
           ${info && open ? `<div class="ac-checkinfo">${info}</div>` : ""}`; }).join("")}</div>
-      <div class="meter-note">The boxes you tick go into a note on the ticket.</div>
-      <div class="sc-mfoot"><button class="btn primary" id="ac-done-btn" onclick="acFinish()" ${acDoneReady() && !a.done.posting ? "" : "disabled"}>${a.done.posting ? "Posting…" : acDoneLabel()}</button></div>
+      ${a.ticket?.public
+        ? `<div class="meter-note">The report lists the apps removed and the boxes you ticked.</div>
+           <div class="sc-mfoot"><button class="btn" onclick="acPublicClose(false)">Close app</button><button class="btn primary" onclick="acPublicClose(true)">⬇ Download report &amp; close app</button></div>`
+        : `<div class="meter-note">The boxes you tick go into a note on the ticket.</div>
+           <div class="sc-mfoot"><button class="btn primary" id="ac-done-btn" onclick="acFinish()" ${acDoneReady() && !a.done.posting ? "" : "disabled"}>${a.done.posting ? "Posting…" : acDoneLabel()}</button></div>`}
     </div></div>` : ""}`;
 }
 
@@ -5389,17 +5534,18 @@ async function icUninstall() {
   const list = [...a.sel], byPkg = new Map(a.apps.map(x => [x.pkg, x]));
   const nm = p => { const x = byPkg.get(p); return x && x.name ? `${x.name}  (${p})` : p; };
   if (!confirm(`Uninstall ${list.length} app${list.length === 1 ? "" : "s"} from ${a.device.name}?\n\n${list.slice(0, 25).map(nm).join("\n")}${list.length > 25 ? "\n…" : ""}` +
-    `\n\nEach app's data on the iPhone is deleted with it.\n\nThe list goes into the notes on ticket #${a.ticket.num}.`)) return;
+    `\n\nEach app's data on the iPhone is deleted with it.` + (a.ticket.public ? "" : `\n\nThe list goes into the notes on ticket #${a.ticket.num}.`))) return;
   a.busy = true; render();
-  const removed = [];
+  const removed = [], failed = [];
   for (const p of list) {
     icLog(`Uninstalling ${nm(p)}…`);
     let r; try { r = await D.uninstall(a.device.udid, p); } catch (e) { r = { ok: false, error: e.message }; }
     if (r.ok) { icLog(`${nm(p)}: Success`, "ok"); removed.push({ pkg: p, name: byPkg.get(p)?.name || "", system: false }); a.apps = a.apps.filter(y => y.pkg !== p); a.sel.delete(p); acRender(); }
-    else icLog(`${nm(p)}: ${r.error || "failed"}`, "bad");
+    else { icLog(`${nm(p)}: ${r.error || "failed"}`, "bad"); failed.push({ pkg: p, name: byPkg.get(p)?.name || "", error: r.error || "failed" }); }
   }
   a.busy = false;
-  if (removed.length) {
+  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "ios" }; a.checks = {}; }
+  else if (removed.length) {
     try {
       const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: false, platform: "ios" });
       icLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
@@ -5430,7 +5576,7 @@ function renderIosCleaner() {
   const status = { connecting: `Connecting… ${IC_ASK}`, launch: "Starting the iPhone helper — if Chrome asks, click <b>Open LR iOS Cleaner</b>",
     auth: `📱 ${esc(a.authMsg || "Unlock the iPhone and tap Trust")}`, loading: "Reading apps…" }[a.phase] || "";
   let ticket = "";
-  if (dev && a.ticket) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
+  if (dev && a.ticket && !a.ticket.public) ticket = `<div class="ac-ticket ok">🎫 <b>Ticket #${esc(a.ticket.num)}</b> · ${esc(a.ticket.customer)} · ${esc(a.ticket.subject)} <button class="btn small ghost" onclick="acChangeTicket()" ${a.busy ? "disabled" : ""}>Change</button></div>`;
   const th = (k, label, cls = "") => `<th class="${cls}" onclick="acSort('${k}')">${label}${a.sortK === k ? (a.sortD > 0 ? " ▲" : " ▼") : ""}</th>`;
   const rows = v.map((x, n) => `<tr class="${a.sel.has(x.pkg) ? "sel" : ""} ${a.ticket ? "" : "locked"}" onclick="acRowClick(event, ${n})" oncontextmenu="acRowMenu(event, ${n})">
       <td><input type="checkbox" ${a.sel.has(x.pkg) ? "checked" : ""} ${a.ticket ? "" : "disabled"} tabindex="-1"></td><td class="ac-n">${x.i}</td>
@@ -5652,8 +5798,34 @@ function ctState() {
   return state.ct;
 }
 function ctSave() { const c = ctState(); try { c.run ? localStorage.setItem(ctKey(), JSON.stringify(c.run)) : localStorage.removeItem(ctKey()); } catch {} }
+// 🌐 Public: each shop sets its own pricing (kept in this browser): a minimum (time + price), then a price per
+// time block after it (by the second, minute, 5/15/30 minutes or hour). Each started block counts in full.
+const PUB_BLOCKS = [[1, "second"], [60, "minute"], [300, "5 minutes"], [900, "15 minutes"], [1800, "30 minutes"], [3600, "hour"]];
+function pubPricing() {
+  let v = null; try { v = JSON.parse(localStorage.getItem("lr.pub.pricing") || "null"); } catch (e) {}
+  return { minMins: 15, minPrice: 40, blockSecs: 60, blockPrice: 2.5, ...(v || {}) };
+}
+function pubSetPricing(k, val) {
+  const p = pubPricing(); p[k] = Math.max(0, Number(val) || 0);
+  if (k === "blockSecs" && !PUB_BLOCKS.some(b => b[0] === p.blockSecs)) p.blockSecs = 60;
+  try { localStorage.setItem("lr.pub.pricing", JSON.stringify(p)); } catch (e) {}
+  ctPubCfg(); render();
+}
+const blockName = s => (PUB_BLOCKS.find(b => b[0] === s) || [0, `${s}s`])[1];
+function pubBill(ms, p = pubPricing()) {
+  const minMs = p.minMins * 60000;
+  if (ms <= minMs && minMs > 0) return { total: p.minPrice, blocks: 0, over: false };
+  const blocks = Math.max(1, Math.ceil((ms - minMs) / (p.blockSecs * 1000)));
+  return { total: Math.round((p.minPrice * (minMs > 0 ? 1 : 0) + blocks * p.blockPrice) * 100) / 100, blocks, over: true };
+}
+function ctPubCfg() {
+  const c = ctState(), p = pubPricing();
+  c.cfg = { ready: true, types: { public: { name: "Consult", min: p.minMins, slot: "min" } }, products: {} };
+  c.ticket = { public: true, num: "", customer: "", subject: "" }; c.type = "public";
+}
 async function ctOpen() {
   const c = ctState();
+  if (state.publicMode) { ctPubCfg(); render(); return; }
   try { c.cfg = await api("/consult/config"); c.cfgErr = null; } catch (e) { c.cfgErr = e.message; }
   render();
 }
@@ -5666,13 +5838,16 @@ function ctActive(r) { return r.activeMs + (!r.paused && !r.frozen ? Date.now() 
 function ctPausedMs(r) { return r.pausedMs + (r.paused && !r.frozen ? Date.now() - r.pausedSince : 0); }
 function ctType(k) { return ctState().cfg?.types?.[k]; }
 function ctPrice(slot) { return Number(ctState().cfg?.products?.[slot]?.price) || 0; }
-function ctLive(ms, k) { const t = ctType(k); return ms <= t.min * 60000 ? ctPrice(t.slot) : (ms / 60000 + 1) * ctPrice("perMin"); }
+function ctLive(ms, k) { if (state.publicMode) return pubBill(ms).total; const t = ctType(k); return ms <= t.min * 60000 ? ctPrice(t.slot) : (ms / 60000 + 1) * ctPrice("perMin"); }
 function ctBillPreview(ms, k) {
   const t = ctType(k), p = ctState().cfg.products, mins = Math.max(1, Math.ceil(ms / 60000)), over = mins > t.min;
   const prod = over ? p.perMin : p[t.slot], qty = over ? mins : 1;
   return { mins, qty, item: prod.name, unit: prod.price, total: Math.round(qty * prod.price * 100) / 100, over };
 }
-function ctOwedSub(ms, k) { const t = ctType(k); return ms <= t.min * 60000 ? `${t.min}-min minimum` : `Past ${t.min} min · ${ctMoney(ctPrice("perMin"))}/min`; }
+const ctPastText = t => `Past the ${t.min}-min minimum — now billing by the ${state.publicMode ? blockName(pubPricing().blockSecs) : "minute"}`;
+function ctOwedSub(ms, k) {
+  if (state.publicMode) { const p = pubPricing(), b = pubBill(ms, p); return b.over ? `${p.minMins ? `${ctMoney(p.minPrice)} + ` : ""}${b.blocks} × ${blockName(p.blockSecs)} @ ${ctMoney(p.blockPrice)}` : `${p.minMins}-min minimum`; }
+  const t = ctType(k); return ms <= t.min * 60000 ? `${t.min}-min minimum` : `Past ${t.min} min · ${ctMoney(ctPrice("perMin"))}/min`; }
 
 /* ticket */
 async function ctFind() {
@@ -5708,6 +5883,7 @@ async function ctStop() {
   const now = Date.now();
   if (r.paused) r.pausedMs += now - r.pausedSince; else r.activeMs += now - r.runningSince;
   r.frozen = true; r.stoppedAt = now; ctSave();
+  if (state.publicMode) { c.bill = { public: true }; render(); return; }
   c.bill = { loading: true, invoice: null, choice: "new", error: null }; render();
   try { const x = await api("/consult/open-invoice?ticketId=" + encodeURIComponent(r.ticket.id)); c.bill.invoice = x.invoice; c.bill.choice = x.invoice ? "existing" : "new"; }
   catch (e) { c.bill.error = e.message; }
@@ -5733,10 +5909,29 @@ function ctNew() { const c = ctState(); c.done = null; c.ticket = null; c.ticket
 
 /* views */
 function ctTicketStrip(t, extra = "") {
+  if (t?.public) { const p = pubPricing(); return `<div class="ct-ticket">⏱ <b>Consult</b><span class="ct-grow">${p.minMins ? `${p.minMins} min minimum: ${ctMoney(p.minPrice)} · then ` : ""}${ctMoney(p.blockPrice)} per ${blockName(p.blockSecs)}</span></div>`; }
   return `<div class="ct-ticket">🎫 <b>#${esc(t.num)}</b><span class="ct-grow">${esc(t.customer)} · ${esc(t.subject)}</span>${extra}</div>`;
+}
+function renderConsultPublicSetup() {
+  const p = pubPricing();
+  const num = (k, step, label, pre = "") => `<label class="pub-field">${label}<span>${pre}<input id="pub-${k}" data-draft="1" type="number" min="0" step="${step}" value="${p[k]}" onchange="pubSetPricing('${k}', this.value)"></span></label>`;
+  return `<div class="panel ct-panel">
+    <h2>⏱ Consult Timer</h2>
+    <div class="ct-step"><div class="ct-label">Your pricing <span class="meter-note" style="display:inline">(saved in this browser)</span></div>
+      <div class="pub-grid">
+        ${num("minMins", 1, "Minimum time (minutes)")}
+        ${num("minPrice", 0.01, "Price for the minimum", "$")}
+        <label class="pub-field">After the minimum, bill per<span><select id="pub-block" onchange="pubSetPricing('blockSecs', this.value); this.blur()">${PUB_BLOCKS.map(([v, n]) => `<option value="${v}" ${p.blockSecs === v ? "selected" : ""}>${n}</option>`).join("")}</select></span></label>
+        ${num("blockPrice", 0.01, `Price per ${blockName(p.blockSecs)}`, "$")}
+      </div>
+      <div class="meter-note" style="margin-top:8px">${p.minMins ? `Up to ${p.minMins} min: <b>${ctMoney(p.minPrice)}</b>. After that: ${ctMoney(p.minPrice)} plus <b>${ctMoney(p.blockPrice)}</b> for every ${blockName(p.blockSecs)} started.` : `<b>${ctMoney(p.blockPrice)}</b> for every ${blockName(p.blockSecs)} started.`} The amount shown is always exactly what's owed.</div>
+    </div>
+    <button class="btn primary ct-big-btn" onclick="ctStart()">▶ Start consult</button>
+  </div>`;
 }
 function renderConsult() {
   const c = ctState();
+  if (state.publicMode) { if (!c.cfg) ctPubCfg(); if (c.run) return renderConsultRunning(); return renderConsultPublicSetup(); }
   if (!c.cfg) return `<div class="panel"><h2>⏱ Consult Timer</h2><div class="meter-note">${c.cfgErr ? `<span class="bad-text">${esc(c.cfgErr)}</span>` : "Loading…"}</div></div>`;
   if (c.done) return renderConsultDone();
   if (c.run) return renderConsultRunning();
@@ -5774,18 +5969,48 @@ function renderConsultRunning() {
       <div class="ct-box ct-time"><div class="ct-lab">Time taken</div><div class="ct-num" id="ct-time">${ctFmt(a)}</div><div class="ct-sub" id="ct-tsub">${pm >= 1000 ? `Paused ${ctFmt(pm)} — not billed` : "&nbsp;"}</div></div>
       <div class="ct-box ct-money ${a > minMs ? "over" : ""}" id="ct-mbox"><div class="ct-lab">Amount owed</div><div class="ct-num" id="ct-money">${ctMoney(ctLive(a, r.type))}</div><div class="ct-sub" id="ct-msub">${ctOwedSub(a, r.type)}</div></div>
     </div>
-    <div class="ct-minbar"><div class="ct-track"><div class="ct-fill ${a > minMs ? "past" : ""}" id="ct-fill" style="width:${Math.min(100, a / minMs * 100)}%"></div></div>
-      <div class="ct-mintxt"><span id="ct-mintxt">${a > minMs ? `Past the ${t.min}-min minimum — now billing by the minute` : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`}</span><span>${t.min} min</span></div></div>
+    ${minMs > 0 ? `<div class="ct-minbar"><div class="ct-track"><div class="ct-fill ${a > minMs ? "past" : ""}" id="ct-fill" style="width:${Math.min(100, a / minMs * 100)}%"></div></div>
+      <div class="ct-mintxt"><span id="ct-mintxt">${a > minMs ? ctPastText(t) : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`}</span><span>${t.min} min</span></div></div>` : ""}
     <div class="ct-controls">
       <button class="btn ct-big-btn" onclick="ctTogglePause()">${r.paused ? "▶ Resume" : "❚❚ Pause"}</button>
-      <button class="btn primary ct-big-btn" onclick="ctStop()">■ Stop &amp; bill</button>
+      <button class="btn primary ct-big-btn" onclick="ctStop()">■ ${state.publicMode ? "Stop" : "Stop &amp; bill"}</button>
       <span class="ct-grow"></span>
       ${c.discardAsk ? `<span class="ct-discard">Discard this consult? Nothing gets billed. <button class="btn small danger-outline" onclick="ctDiscard()">Discard</button><button class="btn small ghost" onclick="ctState().discardAsk = false; render()">Keep</button></span>`
         : `<button class="btn ghost" onclick="ctState().discardAsk = true; render()">Discard</button>`}
     </div>
   </div>${c.bill ? renderConsultBill() : ""}`;
 }
+function renderConsultPublicDone() {
+  const c = ctState(), r = c.run, p = pubPricing(), b = pubBill(r.activeMs, p);
+  return `<div class="sc-scrim"><div class="sc-modal ct-modal" role="dialog" aria-modal="true">
+    <h3>Consult finished</h3>
+    <table class="ct-sum">
+      <tr><td>Time spent</td><td>${ctFmt(r.activeMs)}</td></tr>
+      ${r.pausedMs >= 1000 ? `<tr><td>Paused (not billed)</td><td>${ctFmt(r.pausedMs)}</td></tr>` : ""}
+      ${b.over ? `${p.minMins ? `<tr><td>Minimum (${p.minMins} min)</td><td>${ctMoney(p.minPrice)}</td></tr>` : ""}<tr><td>${b.blocks} × ${blockName(p.blockSecs)} @ ${ctMoney(p.blockPrice)}</td><td>${ctMoney(b.blocks * p.blockPrice)}</td></tr>`
+        : `<tr><td>Minimum (${p.minMins} min)</td><td>${ctMoney(p.minPrice)}</td></tr>`}
+      <tr class="ct-total"><td>Amount owed</td><td>${ctMoney(b.total)}</td></tr>
+    </table>
+    <div class="sc-mfoot"><button class="btn" onclick="ctBackToTimer()">Back to timer</button><button class="btn" onclick="ctPublicClose(false)">Close</button><button class="btn primary" onclick="ctPublicClose(true)">⬇ Download report &amp; close</button></div>
+  </div></div>`;
+}
+function ctPublicClose(download) {
+  const c = ctState(), r = c.run; if (!r) return;
+  if (download) {
+    const p = pubPricing(), b = pubBill(r.activeMs, p), st = new Date(r.startedAt), en = new Date(r.stoppedAt || Date.now());
+    const tm = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    downloadBlob(pdfFromLines([{ t: "Consult report", size: 18, bold: true },
+      { t: `${st.toLocaleDateString([], { dateStyle: "medium" })}, ${tm(st)} - ${tm(en)}`, size: 10 },
+      { t: "Time", bold: true, gap: 10 }, { t: `Time spent: ${ctFmt(r.activeMs)}` }, ...(r.pausedMs >= 1000 ? [{ t: `Paused (not billed): ${ctFmt(r.pausedMs)}` }] : []),
+      { t: "Charges", bold: true, gap: 10 },
+      ...(b.over ? [...(p.minMins ? [{ t: `Minimum (${p.minMins} min): ${ctMoney(p.minPrice)}` }] : []), { t: `${b.blocks} x ${blockName(p.blockSecs)} @ ${ctMoney(p.blockPrice)}: ${ctMoney(b.blocks * p.blockPrice)}` }]
+               : [{ t: `Minimum (${p.minMins} min): ${ctMoney(p.minPrice)}` }]),
+      { t: `Amount owed: ${ctMoney(b.total)}`, bold: true, size: 14, gap: 8 }]), `consult-${fileStamp(st)}.pdf`);
+  }
+  c.run = null; c.bill = null; ctSave(); render();
+}
 function renderConsultBill() {
+  if (ctState().bill?.public) return renderConsultPublicDone();
   const c = ctState(), r = c.run, b = c.bill, t = ctType(r.type), p = ctBillPreview(r.activeMs, r.type);
   let inv;
   if (b.loading) inv = `<div class="ct-info">Checking the ticket for an open invoice…</div>`;
@@ -5828,7 +6053,7 @@ setInterval(() => {
   const set = (id, v) => { const e = document.getElementById(id); if (e && e.innerHTML !== v) e.innerHTML = v; };
   set("ct-time", ctFmt(a)); set("ct-money", ctMoney(ctLive(a, r.type))); set("ct-msub", ctOwedSub(a, r.type));
   set("ct-tsub", pm >= 1000 ? `Paused ${ctFmt(pm)} — not billed` : "&nbsp;");
-  set("ct-mintxt", a > minMs ? `Past the ${t.min}-min minimum — now billing by the minute` : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`);
+  if (minMs > 0) set("ct-mintxt", a > minMs ? ctPastText(t) : `${ctFmt(minMs - a)} left in the ${t.min}-min minimum`);
   document.getElementById("ct-mbox")?.classList.toggle("over", a > minMs);
   const f = document.getElementById("ct-fill"); if (f) { f.style.width = Math.min(100, a / minMs * 100) + "%"; f.classList.toggle("past", a > minMs); }
 }, 50);
@@ -5877,17 +6102,19 @@ const LR_APPS = [
   { key: "cards", row: "Employee Tools", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
 ];
+// Public access gets the Service Tools only.
+const appOk = a => (state.publicMode ? a.row === "Service Tools" : a.can());
 function openApp(key) {
   const app = LR_APPS.find(a => a.key === key);
-  if (!app || !app.can()) return;
+  if (!app || !appOk(app)) return;
   state.tab = "apps"; state.appOpen = key; navigate();
 }
 function closeApp() { state.appOpen = null; navigate(); }
 function renderApps() {
-  const app = state.appOpen && LR_APPS.find(a => a.key === state.appOpen && a.can());
+  const app = state.appOpen && LR_APPS.find(a => a.key === state.appOpen && appOk(a));
   if (app) return `<div class="breadcrumb"><button class="btn ghost small" onclick="closeApp()">&larr; LR Apps</button></div>${app.render()}`;
   const tile = a => {
-    const ok = a.can();
+    const ok = appOk(a);
     return `<button type="button" class="app-tile ${ok ? "" : "locked"}" ${ok ? `onclick="openApp('${a.key}')"` : "disabled"} title="${esc(ok ? (a.plat ? cleanerName(a.plat) : a.name) : a.locked)}">
       <span class="app-icon-wrap"><span class="app-icon" style="background:${a.color}">${a.icon}</span>${ok ? "" : `<span class="app-lock">🔒</span>`}</span>
       <span class="app-name">${a.plat ? cleanerTitle(a.plat) : esc(a.name)}</span>
@@ -5895,7 +6122,7 @@ function renderApps() {
   };
   const PLAT_ORDER = { android: 0, ios: 1 };
   const byName = (x, y) => x.name.localeCompare(y.name) || (PLAT_ORDER[x.plat] ?? 0) - (PLAT_ORDER[y.plat] ?? 0);
-  const rows = LR_APP_ROWS.map(r => [r, LR_APPS.filter(a => a.row === r).sort(byName)]).filter(([, list]) => list.length);
+  const rows = LR_APP_ROWS.filter(r => !state.publicMode || r === "Service Tools").map(r => [r, LR_APPS.filter(a => a.row === r).sort(byName)]).filter(([, list]) => list.length);
   return `<div class="panel apps-panel"><h2>LR Apps</h2>${rows.map(([r, list]) => `<div class="apps-row"><h3>${esc(r)}</h3><div class="app-grid">${list.map(tile).join("")}</div></div>`).join("")}</div>`;
 }
 const usd = c => "$" + ((Number(c) || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5996,7 +6223,7 @@ function renderSettings() {
           ${THEMES.map(t => `<button class="theme-toggle-btn ${state.theme === t.key ? 'active' : ''}" onclick="setTheme('${t.key}')">${t.label}</button>`).join("")}
         </div>
       </div>
-      <div class="setting-row" style="border-top:1px solid var(--grid); margin-top:10px; padding-top:14px">
+      ${state.publicMode ? "" : `<div class="setting-row" style="border-top:1px solid var(--grid); margin-top:10px; padding-top:14px">
         <div>
           <div class="setting-label">My Day order</div>
           <div class="meter-note">How "Your assigned tickets" is sorted — just for you.</div>
@@ -6004,9 +6231,9 @@ function renderSettings() {
         <select id="sort-mode" class="setting-select" onchange="setSortMode(this.value); this.blur()">
           ${SORT_MODES.map(m => `<option value="${m.key}" ${state.sortMode === m.key ? "selected" : ""}>${esc(m.label)}</option>`).join("")}
         </select>
-      </div>
+      </div>`}
     </div>
-    ${renderMySignin()}
+    ${state.publicMode ? "" : renderMySignin()}
   `;
 }
 // 🔐 Change my password / PIN (both need the current password).
@@ -6043,6 +6270,10 @@ document.documentElement.setAttribute('data-theme', state.theme);
 render();
 (async () => {
   if (!state.token) { showLogin(); return; }
+  if (store.get("lr_public") === "1") {
+    try { await api("/public/ping"); enterPublic(); } catch (e) { store.set("lr_public", null); if (state.screen !== "login") showLogin(e.message); }
+    return;
+  }
   try { await enterApp(); }
   catch (e) {
     if (state.screen !== "login") showLogin(e.message);

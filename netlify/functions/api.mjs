@@ -2,8 +2,9 @@
 // Secrets live in Netlify environment variables: DATABASE_URL, SESSION_SECRET, RS_API_KEY
 // (optional: RS_SUBDOMAIN, SHOP_TZ).
 import { db } from "../../lib/db.mjs";
-import { signToken, verifyToken, signSetupToken, verifySetupToken } from "../../lib/auth.mjs";
-import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError } from "../../lib/signin.mjs";
+import { signToken, verifyToken, signSetupToken, verifySetupToken, signPublicToken, verifyPublicToken } from "../../lib/auth.mjs";
+import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
+         publicAccessInfo, setPublicPin, publicLogin, publicStillOn } from "../../lib/signin.mjs";
 import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS } from "../../lib/booktime.mjs";
 import {
@@ -72,10 +73,22 @@ export default async (req, context) => {
       }
       if (req.method === "POST" && route === "/login/password") { const r = await passwordLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
       if (req.method === "POST" && route === "/login/pin") { const r = await pinLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
+      if (req.method === "POST" && route === "/login/public") { await publicLogin(b, who); return json({ token: signPublicToken(), public: true }); }
       throw new HttpError(404, "No such sign-in route");
     }
 
     await ensureSchema();
+    // 🌐 Public access (other shops): ONLY these read-only routes — the Service Tools' lists. No RepairShopr, no writes.
+    const bearer = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    if (verifyPublicToken(bearer)) {
+      if (!(await publicStillOn())) throw new HttpError(401, "Public access was turned off");
+      const pb = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+      if (req.method === "GET" && route === "/public/ping") return json({ public: true });
+      if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps(url.searchParams.get("platform")));
+      if (req.method === "GET" && route === "/android/auto-rules") return json(await autoRules(url.searchParams.get("platform")));
+      if (req.method === "POST" && route === "/android/app-info") return json(await appInfo(pb.pkgs));
+      throw new HttpError(403, "Not available with public access");
+    }
     const me = await requireMe(req);
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
@@ -140,6 +153,7 @@ export default async (req, context) => {
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
           case "/admin/credentials":        return json(await adminCredentials(body));
+          case "/admin/public-pin":         return json(await setPublicPin(body));
           case "/admin/android-keywords":   return json(await editKeywords(body));
           case "/admin/android-forget":     return json(await forgetRemoved(body.pkg, body.platform));
           case "/admin/consult-search":     return json(await searchProducts(body.q));
@@ -166,6 +180,10 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/admin/report") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
       return json(await report(url.searchParams));
+    }
+    if (req.method === "GET" && route === "/admin/public-access") {
+      if (!me.is_admin) throw new HttpError(403, "Admins only");
+      return json(await publicAccessInfo());
     }
     if (req.method === "GET" && route === "/admin/rs-check") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
