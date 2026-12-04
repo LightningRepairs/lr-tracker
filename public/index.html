@@ -851,6 +851,8 @@
   .ac-menu-item { display: block; width: 100%; text-align: left; border: none; background: none; color: inherit; font: inherit; font-size: 13.5px; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
   .ac-menu-item:hover:not(:disabled) { background: var(--surface-2); }
   .ac-menu-item:disabled { color: var(--text-muted); cursor: default; }
+  a.ac-menu-item { text-decoration: none; box-sizing: border-box; }
+  .ac-menu-sep { height: 1px; background: var(--grid); margin: 3px 6px; }
   .ac-menu-note { font-size: 11.5px; color: var(--text-muted); padding: 4px 10px 6px; }
   .pub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; }
   .pub-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; }
@@ -3369,7 +3371,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-87";
+const APP_BUILD = "52-88";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5190,8 +5192,7 @@ function acRowClick(e, n) {
 }
 /* ----- right-click an app: put it on the safe list or the default list (admins) ----- */
 function acRowMenu(e, n) {
-  if (state.publicMode) return;          // public access can't change the lists
-  e.preventDefault();
+  e.preventDefault();                    // public access gets the store link only — it can't change the lists
   const x = acView()[n]; if (!x) return;
   state.acMenu = { pkg: x.pkg, x: Math.min(e.clientX, window.innerWidth - 270), y: Math.min(e.clientY, window.innerHeight - 170) };
   render();
@@ -5206,9 +5207,15 @@ function acMenuHtml() {
   const a = acState(), x = a.apps.find(y => y.pkg === m.pkg); if (!x) return "";
   const admin = !!state.currentUser?.admin;
   const item = (label, list, on, hint) => `<button class="ac-menu-item" ${on && admin ? `onclick="acClassify(${jsArg(x.pkg)}, '${list}')"` : "disabled"} ${hint ? `title="${esc(hint)}"` : ""}>${label}</button>`;
-  const nm = esc(x.name || x.pkg);
+  const nm = esc(x.name || x.pkg), ios = acPlat() === "ios";
+  // Android: the Play Store page for the package. iPhone: we only have the bundle ID, so search the App Store for it.
+  const store = ios ? `https://www.google.com/search?q=${encodeURIComponent(`${x.name || x.pkg} site:apps.apple.com`)}`
+                    : `https://play.google.com/store/apps/details?id=${encodeURIComponent(x.pkg)}`;
+  const storeItem = `<a class="ac-menu-item" href="${esc(store)}" target="_blank" rel="noopener noreferrer" onclick="state.acMenu = null; setTimeout(render, 0)">${ios ? "Find it on the App Store" : "View on Google Play"} ↗</a>`;
+  if (state.publicMode) return `<div class="ac-menu" style="left:${m.x}px;top:${m.y}px" role="menu"><div class="ac-menu-head">${nm}</div>${storeItem}</div>`;
   return `<div class="ac-menu" style="left:${m.x}px;top:${m.y}px" role="menu">
     <div class="ac-menu-head">${nm}</div>
+    ${storeItem}<div class="ac-menu-sep"></div>
     ${x.onSafe && !x.onDefault ? item("✓ On the safe app list", "safe", false) : item(x.onDefault ? "Re-assign to safe app list" : "Add to safe app list", "safe", true)}
     ${x.onDefault ? item("✓ On the default app list", "default", false) : item(x.onSafe ? "Re-assign to default app list" : "Add to default app list", "default", true)}
     ${x.onSafe || x.onDefault ? item(`Remove from the ${x.onDefault ? "default" : "safe"} app list`, "none", true) : ""}
