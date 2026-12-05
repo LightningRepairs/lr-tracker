@@ -19,7 +19,7 @@ const keyFor = me => decryptSecret(me.rs_api_key_enc) || undefined;
 import { syncFromRs, DEFAULT_QUEUE_STATUSES } from "../../lib/sync.mjs";
 import { syncTimers, syncTimersThrottled, rsTimerAction, rsTimerTotals } from "../../lib/timers.mjs";
 import { ensureSchema } from "../../lib/migrate.mjs";
-import { ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps, classifyApp, autoRules, editKeywords, rememberRemoved, forgetRemoved, checklistNoteText } from "../../lib/android.mjs";
+import { iosStoreUrl, ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText, cleanRemoved, safeApps, editSafeApps, classifyApp, autoRules, editKeywords, rememberRemoved, forgetRemoved, checklistNoteText } from "../../lib/android.mjs";
 import { consultConfig, searchProducts, setConsultProduct, openInvoice, billConsult } from "../../lib/consult.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
@@ -58,6 +58,8 @@ export default async (req, context) => {
   const route = url.pathname.replace(/^\/api/, "").replace(/\/+$/, "") || "/";
   try {
     if (req.method === "GET" && route === "/health") return json(await health(url.searchParams.get("rs") === "1"));
+    // A plain link (new tab, no sign-in header): only ever redirects to apps.apple.com or a Google search.
+    if (req.method === "GET" && route === "/ios/app-store") return new Response(null, { status: 302, headers: { Location: await iosStoreUrl(url.searchParams.get("bundle"), url.searchParams.get("name")), "Cache-Control": "public, max-age=86400" } });
     // 🔐 sign-in (no session yet)
     if (route.startsWith("/login")) {
       await ensureSchema();

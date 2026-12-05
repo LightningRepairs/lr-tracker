@@ -2082,9 +2082,11 @@ function compareQueue(a, b) {
   return ca - cb;
 }
 // Whole days from today (shop time) to the due day: 0 = today, 1 = tomorrow, negative = overdue.
+// Closed Sundays: on a Saturday, "tomorrow" is the next open day — Sunday and Monday both count as 1.
 function daysUntil(day) {
   if (!day || !state.today) return null;
-  return Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(state.today + "T00:00:00Z")) / 86400000);
+  const n = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(state.today + "T00:00:00Z")) / 86400000);
+  return n === 2 && new Date(state.today + "T12:00:00Z").getUTCDay() === 6 ? 1 : n;
 }
 function addDays(day, n) {
   const d = new Date(Date.parse(day + "T12:00:00Z") + n * 86400000);
@@ -3371,7 +3373,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-88";
+const APP_BUILD = "52-89";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5208,10 +5210,10 @@ function acMenuHtml() {
   const admin = !!state.currentUser?.admin;
   const item = (label, list, on, hint) => `<button class="ac-menu-item" ${on && admin ? `onclick="acClassify(${jsArg(x.pkg)}, '${list}')"` : "disabled"} ${hint ? `title="${esc(hint)}"` : ""}>${label}</button>`;
   const nm = esc(x.name || x.pkg), ios = acPlat() === "ios";
-  // Android: the Play Store page for the package. iPhone: we only have the bundle ID, so search the App Store for it.
-  const store = ios ? `https://www.google.com/search?q=${encodeURIComponent(`${x.name || x.pkg} site:apps.apple.com`)}`
+  // Android: the Play Store page for the package. iPhone: our server asks Apple for the App Store page (Google search if Apple doesn't know it).
+  const store = ios ? `/api/ios/app-store?bundle=${encodeURIComponent(x.pkg)}&name=${encodeURIComponent(x.name || "")}`
                     : `https://play.google.com/store/apps/details?id=${encodeURIComponent(x.pkg)}`;
-  const storeItem = `<a class="ac-menu-item" href="${esc(store)}" target="_blank" rel="noopener noreferrer" onclick="state.acMenu = null; setTimeout(render, 0)">${ios ? "Find it on the App Store" : "View on Google Play"} ↗</a>`;
+  const storeItem = `<a class="ac-menu-item" href="${esc(store)}" target="_blank" rel="noopener noreferrer" onclick="state.acMenu = null; setTimeout(render, 0)">${ios ? "View on the App Store" : "View on Google Play"} ↗</a>`;
   if (state.publicMode) return `<div class="ac-menu" style="left:${m.x}px;top:${m.y}px" role="menu"><div class="ac-menu-head">${nm}</div>${storeItem}</div>`;
   return `<div class="ac-menu" style="left:${m.x}px;top:${m.y}px" role="menu">
     <div class="ac-menu-head">${nm}</div>
