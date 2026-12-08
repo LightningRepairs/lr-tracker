@@ -3373,7 +3373,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-89";
+const APP_BUILD = "52-90";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -5208,7 +5208,9 @@ function acMenuHtml() {
   const m = state.acMenu; if (!m) return "";
   const a = acState(), x = a.apps.find(y => y.pkg === m.pkg); if (!x) return "";
   const admin = !!state.currentUser?.admin;
-  const item = (label, list, on, hint) => `<button class="ac-menu-item" ${on && admin ? `onclick="acClassify(${jsArg(x.pkg)}, '${list}')"` : "disabled"} ${hint ? `title="${esc(hint)}"` : ""}>${label}</button>`;
+  // Anyone can add an app that's on neither list; taking one off (or moving it to the other list) is admins only.
+  const free = !x.onSafe && !x.onDefault;
+  const item = (label, list, on, hint) => `<button class="ac-menu-item" ${on && (admin || (free && list !== "none")) ? `onclick="acClassify(${jsArg(x.pkg)}, '${list}')"` : "disabled"} ${hint ? `title="${esc(hint)}"` : ""}>${label}</button>`;
   const nm = esc(x.name || x.pkg), ios = acPlat() === "ios";
   // Android: the Play Store page for the package. iPhone: our server asks Apple for the App Store page (Google search if Apple doesn't know it).
   const store = ios ? `/api/ios/app-store?bundle=${encodeURIComponent(x.pkg)}&name=${encodeURIComponent(x.name || "")}`
@@ -5221,14 +5223,14 @@ function acMenuHtml() {
     ${x.onSafe && !x.onDefault ? item("✓ On the safe app list", "safe", false) : item(x.onDefault ? "Re-assign to safe app list" : "Add to safe app list", "safe", true)}
     ${x.onDefault ? item("✓ On the default app list", "default", false) : item(x.onSafe ? "Re-assign to default app list" : "Add to default app list", "default", true)}
     ${x.onSafe || x.onDefault ? item(`Remove from the ${x.onDefault ? "default" : "safe"} app list`, "none", true) : ""}
-    ${admin ? "" : `<div class="ac-menu-note">Only admins can change the lists.</div>`}
+    ${admin || free ? "" : `<div class="ac-menu-note">Only admins can move or remove apps on the lists.</div>`}
   </div>`;
 }
 async function acClassify(pkg, list) {
   const P = acPlat(), x = acState().apps.find(y => y.pkg === pkg);
   state.acMenu = null;
   try {
-    acSetSafe(await api("/admin/android-classify", { platform: P, pkg, name: x?.name || "", list }), P);
+    acSetSafe(await api("/android/classify", { platform: P, pkg, name: x?.name || "", list }), P);
     showToast(list === "none" ? `Took ${x?.name || pkg} off the lists` : `${x?.name || pkg} → ${list} app list`);
   } catch (e) { showToast(e.message, "error"); }
   acRender(); render();
@@ -5266,14 +5268,14 @@ async function acUninstall() {
     else failed.push({ pkg: p, name: x?.name || "", error: out || "no answer" });
   }
   a.busy = false;
-  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "android" }; a.checks = {}; }
+  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "android", ticket: { ...a.ticket } }; a.checks = {}; }
   else if (removed.length) {
     try {
       const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: a.keepData });
       acLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
     } catch (e) { acLog(`Couldn't post the note to ticket #${a.ticket.num}: ${e.message}`, "bad"); }
     for (const x of removed) acPD("android").auto?.removed.add(x.pkg);
-    a.done = { count: removed.length, at: Date.now() }; a.checks = {};
+    a.done = { count: removed.length, at: Date.now(), ticket: { ...a.ticket } }; a.checks = {};   // ticket kept here: unplugging the phone clears a.ticket
   }
   render();
 }
@@ -5299,7 +5301,6 @@ function acExport() {
 const AC_CHECKS = [
   "Booted back out of safe mode, and confirmed all default apps are good",
   "Deleted all browser tabs",
-  "Reset all browser settings",
   "Confirmed default search engine is Google",
   "Turned off browser notification settings",
   "Checked for malicious “Routines” in the routines app (Samsung only)",
@@ -5356,11 +5357,12 @@ async function acFinish() {
   const a = acState();
   if (!a.done || !acDoneReady() || a.done.posting) return;
   const checked = acChecks(a).map((_, i) => i).filter(i => a.checks[i]);
-  if (checked.length && a.ticket) {
+  const tk = a.done.ticket || a.ticket;   // the phone is usually unplugged by now (out of safe mode) — use the ticket from the cleanup
+  if (checked.length && tk?.id) {
     a.done.posting = true; render();
     try {
-      const r = await api("/android/checklist", { ticketId: a.ticket.id, checked, platform: a.plat });
-      acLog(r.notePosted ? `Posted the checklist (${checked.length} item${checked.length === 1 ? "" : "s"}) to ticket #${a.ticket.num}.` : `Couldn't post the checklist note: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad", a);
+      const r = await api("/android/checklist", { ticketId: tk.id, checked, platform: a.plat });
+      acLog(r.notePosted ? `Posted the checklist (${checked.length} item${checked.length === 1 ? "" : "s"}) to ticket #${tk.num}.` : `Couldn't post the checklist note: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad", a);
     } catch (e) { acLog(`Couldn't post the checklist note: ${e.message}`, "bad", a); showToast(e.message, "error"); }
   }
   a.done = null; a.checks = {}; render();
@@ -5417,16 +5419,17 @@ function renderAndroidCleaner() {
     ${acModals(a, dev)}`;
 }
 // Popups both cleaners share: which ticket, the safe apps list, and the "before you hand it back" checklist.
+const acDoneTicket = a => a.done?.ticket || a.ticket;
 function acModals(a, dev) {
   return `${acMenuHtml()}${dev && !a.ticket && a.ticketStep ? acTicketPopup(dev) : ""}
     ${state.acSafeModal ? acSafePopup() : ""}
     ${a.done ? `<div class="sc-scrim"><div class="sc-modal" role="dialog">
       <h3>✅ Removed ${a.done.count} app${a.done.count === 1 ? "" : "s"}</h3>
-      <div class="meter-note">${a.ticket?.public ? "Before you hand the phone back:" : `The list is in the notes on ticket #${esc(a.ticket?.num || "")}. Before you hand the phone back:`}</div>
+      <div class="meter-note">${acDoneTicket(a)?.public ? "Before you hand the phone back:" : `The list is in the notes on ticket #${esc(acDoneTicket(a)?.num || "")}. Before you hand the phone back:`}</div>
       <div class="ac-checks">${acChecks(a).map((label, i) => { const info = acCheckInfo(a, i), open = a.checkInfo?.[i];
         return `<div class="ac-checkrow"><label><input type="checkbox" ${a.checks[i] ? "checked" : ""} onchange="acCheck(${i}, this.checked)"> <span>${esc(label)}${info ? ` <button type="button" class="ac-info${open ? " on" : ""}" onclick="event.preventDefault(); event.stopPropagation(); acToggleCheckInfo(${i})" title="What's this?" aria-label="What's this?" aria-expanded="${open ? "true" : "false"}">i</button>` : ""}</span></label></div>
           ${info && open ? `<div class="ac-checkinfo">${info}</div>` : ""}`; }).join("")}</div>
-      ${a.ticket?.public
+      ${acDoneTicket(a)?.public
         ? `<div class="meter-note">The report lists the apps removed and the boxes you ticked.</div>
            <div class="sc-mfoot"><button class="btn" onclick="acPublicClose(false)">Close app</button><button class="btn primary" onclick="acPublicClose(true)">⬇ Download report &amp; close app</button></div>`
         : `<div class="meter-note">The boxes you tick go into a note on the ticket.</div>
@@ -5570,14 +5573,14 @@ async function icUninstall() {
     else { icLog(`${nm(p)}: ${r.error || "failed"}`, "bad"); failed.push({ pkg: p, name: byPkg.get(p)?.name || "", error: r.error || "failed" }); }
   }
   a.busy = false;
-  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "ios" }; a.checks = {}; }
+  if (removed.length && a.ticket.public) { a.done = { count: removed.length, at: Date.now(), removed, failed, device: { ...a.device }, plat: "ios", ticket: { ...a.ticket } }; a.checks = {}; }
   else if (removed.length) {
     try {
       const r = await api("/android/cleanup", { ticketId: a.ticket.id, device: a.device, removed, keepData: false, platform: "ios" });
       icLog(r.notePosted ? `Posted the list of ${removed.length} removed app${removed.length === 1 ? "" : "s"} to ticket #${a.ticket.num}.` : `Couldn't post the note to RepairShopr: ${r.noteError || "unknown error"}`, r.notePosted ? "ok" : "bad");
     } catch (e) { icLog(`Couldn't post the note to ticket #${a.ticket.num}: ${e.message}`, "bad"); }
     for (const x of removed) acPD("ios").auto?.removed.add(x.pkg);
-    a.done = { count: removed.length, at: Date.now() }; a.checks = {};
+    a.done = { count: removed.length, at: Date.now(), ticket: { ...a.ticket } }; a.checks = {};   // ticket kept here: unplugging the phone clears a.ticket
   }
   render();
 }
