@@ -2082,10 +2082,12 @@ function compareQueue(a, b) {
   return ca - cb;
 }
 // Whole days from today (shop time) to the due day: 0 = today, 1 = tomorrow, negative = overdue.
-// Closed Sundays: on a Saturday, "tomorrow" is the next open day — Sunday and Monday both count as 1.
+// Closed Sundays, so Sunday counts as Monday — both for today and for the due day. On Sunday, Monday's tickets
+// are "Today" and Tuesday's "Tomorrow"; on Saturday, Sunday's and Monday's are "Tomorrow".
 function daysUntil(day) {
   if (!day || !state.today) return null;
-  const n = Math.round((Date.parse(day + "T00:00:00Z") - Date.parse(state.today + "T00:00:00Z")) / 86400000);
+  const asOpenDay = d => { const t = Date.parse(d + "T00:00:00Z"); return new Date(t).getUTCDay() === 0 ? t + 86400000 : t; };
+  const n = Math.round((asOpenDay(day) - asOpenDay(state.today)) / 86400000);
   return n === 2 && new Date(state.today + "T12:00:00Z").getUTCDay() === 6 ? 1 : n;
 }
 function addDays(day, n) {
@@ -2110,8 +2112,10 @@ function renderDueCell(t) {
   </div>`;
 }
 function renderDuePop(t) {
+  // Counted in open days (closed Sundays): never offers a Sunday. On Sunday "Today" = Monday, "Tomorrow" = Tuesday.
+  const openDay = d => (new Date(d + "T12:00:00Z").getUTCDay() === 0 ? addDays(d, 1) : d), base = openDay(state.today);
   const opt = (n, label) => {
-    const day = addDays(state.today, n);
+    const day = openDay(addDays(base, n));
     return `<button class="due-opt ${t.dueDay === day ? "current" : ""}" onclick="setDue(${t.id}, '${day}')"><b>${label}</b><span>${esc(shortDay(day))}</span></button>`;
   };
   return `<div class="due-pop" onclick="event.stopPropagation()">
@@ -3373,7 +3377,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-91";
+const APP_BUILD = "52-92";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
