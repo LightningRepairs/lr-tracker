@@ -1230,7 +1230,7 @@ async function setSetting(key, value) {
   return { ok: true };
 }
 
-async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value }) {
+async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value, addon }) {
   const sql = db();
   return sql.begin(async tx => {
     const [r] = await tx`select value from settings where key = 'book_times' for update`;
@@ -1242,15 +1242,15 @@ async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value }) {
     const trimmed = String(value ?? "").trim();
     // Misc Repair is "minutes per $100 of profit" (decimals OK, e.g. 25.55); everything else is whole minutes.
     const v = trimmed === "" ? null : (col === "Misc Repair" ? Math.max(0, Math.round((Number(trimmed) || 0) * 100) / 100) : Math.max(0, Math.round(Number(trimmed) || 0)));
-    if (rowIdx === "addon") {                    // the Add-on row: same for every model of this device type
+    const row = g.rows[rowIdx];
+    if (row == null) throw new HttpError(400, "Unknown cell");
+    if (addon) {                                 // add-on minutes for this one model + repair type
       if (SPECIAL_COLS.includes(col)) throw new HttpError(400, `${col} can't be an add-on`);
-      g.addOns = { ...(g.addOns || {}) };
-      if (v == null) delete g.addOns[col]; else g.addOns[col] = v;
+      g.addOnData ||= {}; g.addOnData[row] ||= {};
+      if (v == null) delete g.addOnData[row][col]; else g.addOnData[row][col] = v;
       await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
       return { ok: true, value: v };
     }
-    const row = g.rows[rowIdx];
-    if (row == null) throw new HttpError(400, "Unknown cell");
     g.data[row][col] = v;
     await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
     return { ok: true, value: g.data[row][col] };
@@ -1271,16 +1271,32 @@ async function editBookTimeStructure({ cat, sub, op, name, index }) {
       if (list.some(x => x.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
       if (op === "addRow") { g.rows.push(label); g.data[label] = Object.fromEntries(g.columns.map(c => [c, c === "Misc Repair" ? 30 : null])); }
       else { g.columns.push(label); for (const row of g.rows) g.data[row][label] = null; }
+    } else if (op === "renameRow") {
+      // Rename a model: keeps its minutes and add-on minutes, and moves tickets/refurbs that use the old name.
+      const old = g.rows[index];
+      if (old == null) throw new HttpError(400, "Unknown model");
+      if (!label) throw new HttpError(400, "Name is empty");
+      if (label !== old && g.rows.some(x => x.toLowerCase() === label.toLowerCase() && x !== old)) throw new HttpError(400, `"${label}" already exists`);
+      if (label !== old) {
+        g.rows[index] = label;
+        g.data[label] = g.data[old] || {}; delete g.data[old];
+        if (g.addOnData?.[old]) { g.addOnData[label] = g.addOnData[old]; delete g.addOnData[old]; }
+        await tx`update ticket_state set device_row = ${label} where device_category = ${cat} and device_subtype = ${sub} and device_row = ${old}`;
+        const refs = await tx`select id, issue_type, subtype from refurbs where model = ${old}`;
+        const mine = refs.filter(x => { const m = ISSUE_TYPE_TO_DEVICE[x.issue_type]; if (!m || m.category !== cat) return false;
+          const st = x.subtype && (x.subtype === m.subtype || (m.alt || []).includes(x.subtype)) ? x.subtype : m.subtype; return st === sub; }).map(x => x.id);
+        if (mine.length) await tx`update refurbs set model = ${label} where id = any(${mine})`;
+      }
     } else if (op === "delRow") {
       const row = g.rows[index];
       if (row == null) throw new HttpError(400, "Unknown model");
-      g.rows.splice(index, 1); delete g.data[row];
+      g.rows.splice(index, 1); delete g.data[row]; if (g.addOnData) delete g.addOnData[row];
     } else if (op === "delCol") {
       const col = g.columns[index];
       if (col == null) throw new HttpError(400, "Unknown repair type");
       if (col === "Misc Repair") throw new HttpError(400, "Misc Repair is used by automatic book time on every sheet — it can't be removed");
       g.columns.splice(index, 1); for (const row of g.rows) delete g.data[row][col];
-      if (g.addOns) delete g.addOns[col];
+      for (const r of Object.values(g.addOnData || {})) delete r[col];
     } else throw new HttpError(400, "Bad operation");
     await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
     return { ok: true };

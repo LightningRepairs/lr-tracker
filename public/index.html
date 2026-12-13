@@ -653,6 +653,12 @@
   .device-badges { grid-column: 2 / -1; display: flex; gap: 4px; align-items: center; min-width: 0; }
   .device-badges .diag-badge { overflow: hidden; text-overflow: ellipsis; }
   .refurb-chip.addon-chip { border-style: dashed; }
+  .bt-mode { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); margin: 2px 0 8px; }
+  .bt-mode-btn { border: none; background: none; font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 7px; cursor: pointer; color: var(--text-secondary); }
+  .bt-mode-btn.active { background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .bt-ao-mode td.bt-ao-cell { background: color-mix(in srgb, var(--brand-blue) 7%, transparent); }
+  .bt-ao-full { font-size: 10.5px; color: var(--text-muted); text-align: center; margin-top: 1px; }
+  .bt-ren { margin-left: 2px; }
   .bt-addon-row td { border-top: 2px solid var(--border); background: color-mix(in srgb, var(--brand-blue) 6%, transparent); }
   .bt-addon-row .booktime-row-label { font-weight: 700; }
   .bt-misc, .bt-misc-h { background: color-mix(in srgb, var(--warning) 14%, transparent); }
@@ -1458,12 +1464,12 @@ function repairColumnsFor(t) {
   if (!grid || !t.deviceRow || !grid.data[t.deviceRow]) return [];
   return grid.columns.filter(c => !SPECIAL_COLS.includes(c) && grid.data[t.deviceRow][c] != null);
 }
-// Add-on minutes (same for every model of a device type). null = that repair can't be an add-on.
-function addOnMinutesFor(t, col) { const g = deviceGridFor(t); const v = g && g.addOns ? g.addOns[col] : null; return v == null ? null : Number(v); }
+// Add-on minutes for this model + repair type (one cell). null = that repair can't be an add-on on this model.
+function addOnMinutesFor(t, col) { const g = deviceGridFor(t); const v = g?.addOnData?.[t.deviceRow]?.[col]; return v == null ? null : Number(v); }
 function addOnColumnsFor(t) {
   const g = deviceGridFor(t);
   if (!g || !t.deviceRow) return [];
-  return g.columns.filter(c => !SPECIAL_COLS.includes(c) && c !== t.repairType && g.addOns && g.addOns[c] != null);
+  return g.columns.filter(c => !SPECIAL_COLS.includes(c) && c !== t.repairType && g.addOnData?.[t.deviceRow]?.[c] != null);
 }
 // Several repairs on one device (refurbs): the biggest counts in full, the rest as add-ons (full if no add-on minutes set).
 function multiRepairMinutesFor(t, repairs) {
@@ -3377,7 +3383,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-95";
+const APP_BUILD = "52-96";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3780,21 +3786,22 @@ function renderBookTimeGridTable(catKey, subKey, sub) {
     ? `<th class="bt-misc-h" title="Automatic book time for anything it can't identify: minutes per $100 of profit (e.g. 25.55 → $150 profit = 38 min)">Misc Repair<div class="bt-sub">min per $100 profit</div></th>`
     : `<th>${esc(c)} <button class="bt-del" title="Remove repair type “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'delCol', ${ci})">✕</button></th>`).join("");
   const rowKey = `${catKey}|${subKey}|row`, colKey = `${catKey}|${subKey}|col`;
+  const ao = !!state.btAddonMode;   // editing add-on minutes (per cell) instead of full repair minutes
+  const cell = (rowLabel, ri, c, ci) => {
+    if (!ao) return `<td class="${c === "Misc Repair" ? "bt-misc" : ""}"><input id="bt-${esc(catKey)}-${esc(subKey)}-${ri}-${ci}" class="booktime-input" type="number" min="0" step="${c === "Misc Repair" ? "0.01" : "1"}" value="${esc(sub.data[rowLabel][c] ?? '')}" placeholder="N/A" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, ${ri}, ${ci}, this.value)"></td>`;
+    if (SPECIAL_COLS.includes(c)) return `<td class="bt-na">—</td>`;
+    const full = sub.data[rowLabel][c];
+    if (full == null) return `<td class="bt-na" title="No repair time set for this model">N/A</td>`;
+    return `<td class="bt-ao-cell"><input id="bt-${esc(catKey)}-${esc(subKey)}-${ri}-${ci}-ao" class="booktime-input" type="number" min="0" value="${esc(sub.addOnData?.[rowLabel]?.[c] ?? '')}" placeholder="—" title="Full repair: ${esc(full)} min. Add-on: minutes when done on top of another repair (blank = can't be an add-on)" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, ${ri}, ${ci}, this.value, true)"><div class="bt-ao-full">full ${esc(full)}</div></td>`;
+  };
   const bodyRows = sub.rows.map((rowLabel, ri) => `
     <tr>
-      <td class="booktime-row-label">${esc(rowLabel)} <button class="bt-del" title="Remove model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'delRow', ${ri})">✕</button></td>
-      ${sub.columns.map((c, ci) => `
-        <td class="${c === "Misc Repair" ? "bt-misc" : ""}"><input id="bt-${esc(catKey)}-${esc(subKey)}-${ri}-${ci}" class="booktime-input" type="number" min="0" step="${c === "Misc Repair" ? "0.01" : "1"}" value="${esc(sub.data[rowLabel][c] ?? '')}" placeholder="N/A" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, ${ri}, ${ci}, this.value)"></td>
-      `).join("")}
+      <td class="booktime-row-label">${esc(rowLabel)} <button class="bt-del bt-ren" title="Rename model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'renameRow', ${ri})">✎</button><button class="bt-del" title="Remove model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'delRow', ${ri})">✕</button></td>
+      ${sub.columns.map((c, ci) => cell(rowLabel, ri, c, ci)).join("")}
     </tr>
-  `).join("") + `
-    <tr class="bt-addon-row">
-      <td class="booktime-row-label" title="Minutes a repair earns when it's done ON TOP OF another repair (same for every model). Blank = can't be an add-on.">➕ Add-on</td>
-      ${sub.columns.map((c, ci) => SPECIAL_COLS.includes(c) ? `<td class="bt-na">—</td>` : `
-        <td><input id="bt-${esc(catKey)}-${esc(subKey)}-addon-${ci}" class="booktime-input" type="number" min="0" value="${esc((sub.addOns || {})[c] ?? '')}" placeholder="N/A" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, 'addon', ${ci}, this.value)"></td>`).join("")}
-    </tr>`;
+  `).join("");
   return `
-    <table class="booktime-grid">
+    <table class="booktime-grid${ao ? " bt-ao-mode" : ""}">
       <thead><tr><th></th>${headerCells}</tr></thead>
       <tbody>${bodyRows}</tbody>
     </table>
@@ -3810,7 +3817,11 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
   const sub = state.bookTimeCategories[catKey].subtypes[subKey];
   const draftKey = `${catKey}|${subKey}|${op === "addRow" ? "row" : "col"}`;
   let name = null;
-  if (op === "addRow" || op === "addCol") {
+  if (op === "renameRow") {
+    const old = sub.rows[index];
+    name = (prompt(`Rename “${old}” to:`, old) || "").trim();
+    if (!name || name === old) return;
+  } else if (op === "addRow" || op === "addCol") {
     name = (state.structDrafts[draftKey] || "").trim();
     if (!name) { showToast(`Type a ${op === "addRow" ? "model" : "repair type"} name first`, "error"); return; }
   } else {
@@ -3818,7 +3829,7 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
     if (!confirm(`Remove “${label}” and all its minutes from ${sub.label}?`)) return;
   }
   const r = await mutate("/admin/booktime-structure", { cat: catKey, sub: subKey, op, name, index });
-  if (r && name) { state.structDrafts[draftKey] = ""; render(); }
+  if (r && name && op !== "renameRow") { state.structDrafts[draftKey] = ""; render(); }
 }
 // Every category's sub-types stacked on one scrolling page.
 function renderBookTimeCategory() {
@@ -3839,7 +3850,13 @@ function renderBookTimeCategory() {
     <div class="panel" style="overflow-x:auto;">
       <div class="breadcrumb"><button class="btn ghost small" onclick="backToBookTimeHome()">&larr; Book Time Database</button></div>
       <h2>${esc(cat.label)}</h2>
-      <div class="meter-note" style="margin-bottom:6px;">All sub-types on one page &mdash; scroll to see ${esc(moduleNames)}. Minutes; leave a cell blank for N/A. Saves when you leave the cell.</div>
+      <div class="bt-mode">
+        <button class="bt-mode-btn ${state.btAddonMode ? "" : "active"}" onclick="state.btAddonMode = false; render()">Repair times</button>
+        <button class="bt-mode-btn ${state.btAddonMode ? "active" : ""}" onclick="state.btAddonMode = true; render()">➕ Add-on times</button>
+      </div>
+      <div class="meter-note" style="margin-bottom:6px;">${state.btAddonMode
+        ? "<b>Add-on times:</b> minutes a repair earns when it's done <b>on top of another repair</b>, for each model. Blank = that repair can't be an add-on on that model. Saves when you leave the cell."
+        : `All sub-types on one page &mdash; scroll to see ${esc(moduleNames)}. Minutes; leave a cell blank for N/A. Saves when you leave the cell. ✎ renames a model.`}</div>
       ${sections}
     </div>
   `;
@@ -3852,14 +3869,15 @@ function openAdminSection(key) {
 function openBookTimeCategory(key) { state.adminCategory = key; state.adminView = "category"; navigate(); }
 function backToAdminHome() { state.adminSection = null; state.adminView = "home"; state.adminCategory = null; navigate(); }
 function backToBookTimeHome() { state.adminView = "home"; state.adminCategory = null; navigate(); }
-function setBookTimeCell(catKey, subKey, rowIdx, colIdx, val) {
+function setBookTimeCell(catKey, subKey, rowIdx, colIdx, val, addon = false) {
   const sub = state.bookTimeCategories[catKey].subtypes[subKey];
   const trimmed = (val ?? "").toString().trim();
   const col = sub.columns[colIdx];
   const value = trimmed === "" ? null : (col === "Misc Repair" ? Math.max(0, Math.round((Number(trimmed) || 0) * 100) / 100) : Math.max(0, Math.round(Number(trimmed) || 0))); // empty = N/A
-  mutate("/admin/booktime-cell", { cat: catKey, sub: subKey, rowIdx, colIdx, value: trimmed }, () => {
-    if (rowIdx === "addon") { sub.addOns = { ...(sub.addOns || {}) }; if (value == null) delete sub.addOns[col]; else sub.addOns[col] = value; }
-    else sub.data[sub.rows[rowIdx]][col] = value;
+  mutate("/admin/booktime-cell", { cat: catKey, sub: subKey, rowIdx, colIdx, value: trimmed, addon }, () => {
+    const row = sub.rows[rowIdx];
+    if (addon) { sub.addOnData ||= {}; sub.addOnData[row] ||= {}; if (value == null) delete sub.addOnData[row][col]; else sub.addOnData[row][col] = value; }
+    else sub.data[row][col] = value;
   });
 }
 function setThreshold(val) {
