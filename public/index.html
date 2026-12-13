@@ -665,6 +665,8 @@
   .bt-io-label { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-right: 4px; }
   .bt-io label.btn { cursor: pointer; }
   .bt-io label.btn.disabled { opacity: .5; pointer-events: none; }
+  .bt-addsub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
+  .booktime-stacked-heading .bt-del { font-size: 12px; }
   .bt-col-tools { display: flex; justify-content: center; gap: 1px; margin-top: 3px; white-space: nowrap; }
   .bt-col-tools .bt-del { font-size: 9px; padding: 0 2px; }
   .bt-col-tools .bt-del:disabled { opacity: .25; cursor: default; }
@@ -1450,12 +1452,15 @@ function buildTicket(t) {
   recomputeBookedSec(x);
   return x;
 }
-// Category comes from RepairShopr's Issue Type; the picked model can switch to an "alt" sub-type.
+// Category comes from RepairShopr's Issue Type; the picked model can switch to an "alt" sub-type, or to a
+// sub-type added in the Book Time Database (keys start "c_" — offered for every Issue Type in that category).
+const subOk = (mapped, k) => !!k && (k === mapped.subtype || (mapped.alt || []).includes(k) || /^c_/.test(k));
+const subKeysFor = (mapped, cat) => (mapped && cat ? [mapped.subtype, ...(mapped.alt || []), ...Object.keys(cat.subtypes).filter(k => /^c_/.test(k))].filter(k => cat.subtypes[k]) : []);
 function resolveDevice(t) {
   const mapped = t.issueType ? ISSUE_TYPE_TO_DEVICE[t.issueType] : null;
   if (!mapped) { t.deviceCategory = null; t.deviceSubtype = null; return; }
   t.deviceCategory = mapped.category;
-  t.deviceSubtype = t.deviceOverrideSubtype && (mapped.alt || []).includes(t.deviceOverrideSubtype) ? t.deviceOverrideSubtype : mapped.subtype;
+  t.deviceSubtype = subOk(mapped, t.deviceOverrideSubtype) ? t.deviceOverrideSubtype : mapped.subtype;
 }
 
 /* ============ book-time math (mirrors lib/booktime.mjs) ============ */
@@ -2325,7 +2330,7 @@ function renderDevicePicker(t, typeOnly) {
     : `<button type="button" class="device-chip clickable type-chip ${known ? "" : "unset"}" onclick="openTypeEdit(${t.id})" title="${known ? `Issue Type from RepairShopr: ${esc(t.issueType)} — click to change` : "No Issue Type on this ticket — click to set it"}">${known ? `${ISSUE_TYPE_ICONS[t.issueType]} ${esc(t.issueType)}` : "⚠ Set type"}</button>`;
   const mapped = ISSUE_TYPE_TO_DEVICE[t.issueType];
   const cat = mapped && state.bookTimeCategories[mapped.category];
-  const subKeys = mapped && cat ? [mapped.subtype, ...(mapped.alt || [])].filter(k => cat.subtypes[k]) : [];
+  const subKeys = subKeysFor(mapped, cat).filter(k => cat.subtypes[k].rows.length);
   const opt = (subKey, r) => `<option value="${esc(subKey + "|" + r)}" ${t.deviceSubtype === subKey && t.deviceRow === r ? "selected" : ""}>${esc(r)}</option>`;
   const modelOpts = subKeys.length === 1
     ? cat.subtypes[subKeys[0]].rows.map(r => opt(subKeys[0], r)).join("")
@@ -3401,7 +3406,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-102";
+const APP_BUILD = "52-103";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4006,12 +4011,15 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
 function renderBookTimeCategory() {
   const catKey = state.adminCategory;
   const cat = state.bookTimeCategories[catKey];
-  const order = (STACK_ORDER_BY_CATEGORY[catKey] || Object.keys(cat.subtypes)).filter(k => cat.subtypes[k]);
+  const known = (STACK_ORDER_BY_CATEGORY[catKey] || []).filter(k => cat.subtypes[k]);
+  const order = [...known, ...Object.keys(cat.subtypes).filter(k => !known.includes(k))];   // added sections go last
+  const ca = jsArg(catKey);
   const sections = order.map(subKey => {
     const sub = cat.subtypes[subKey];
     return `
       <div class="booktime-stacked-section">
-        <h3 class="booktime-stacked-heading">${esc(sub.label)}</h3>
+        <h3 class="booktime-stacked-heading">${esc(sub.label)} <button class="bt-del" title="Rename this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'renameSub')">✎</button>${/^c_/.test(subKey) ? `<button class="bt-del" title="Remove this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'delSub')">✕</button>` : ""}</h3>
+        ${/^c_/.test(subKey) ? `<div class="meter-note" style="margin:-4px 0 6px">Added section — its models show up on every ${esc(cat.label.replace(/ Book Times$/, ""))} ticket's Model list.</div>` : ""}
         ${renderBookTimeGridTable(catKey, subKey, sub)}
       </div>
     `;
@@ -4029,8 +4037,29 @@ function renderBookTimeCategory() {
         ? "<b>Add-on times:</b> minutes a repair earns when it's done <b>on top of another repair</b>, for each model. Blank = that repair can't be an add-on on that model. Saves when you leave the cell."
         : `All sub-types on one page &mdash; scroll to see ${esc(moduleNames)}. Minutes; leave a cell blank for N/A. Saves when you leave the cell. ✎ renames a model or repair type; ▲▼ and ◀▶ move them.`}</div>
       ${sections}
+      <div class="bt-struct bt-addsub">
+        <input id="bt-add-sub-${esc(catKey)}" data-draft="1" class="admin-input" placeholder="New section (e.g. Music Player)" value="${esc(state.structDrafts[catKey + "|sub"] || "")}" oninput="state.structDrafts[${jsArg(catKey + "|sub")}] = this.value">
+        <button class="btn small" onclick="editBookTimeSub(${ca}, null, 'addSub')">+ Add section</button>
+      </div>
     </div>
   `;
+}
+// Sections (sub-types): add one, rename one, or remove one you added.
+async function editBookTimeSub(catKey, subKey, op) {
+  const cat = state.bookTimeCategories[catKey];
+  let name = null;
+  if (op === "addSub") {
+    name = (state.structDrafts[catKey + "|sub"] || "").trim();
+    if (!name) { showToast("Type a section name first", "error"); return; }
+  } else if (op === "renameSub") {
+    const old = cat.subtypes[subKey].label;
+    name = (prompt(`Rename the “${old}” section to:`, old) || "").trim();
+    if (!name || name === old) return;
+  } else if (op === "delSub") {
+    if (!confirm(`Remove the “${cat.subtypes[subKey].label}” section and all its models and minutes? Tickets set to one of its models go back to "Model…".`)) return;
+  }
+  const r = await mutate("/admin/booktime-structure", { cat: catKey, sub: subKey, op, name });
+  if (r && op === "addSub") { state.structDrafts[catKey + "|sub"] = ""; render(); }
 }
 function openAdminSection(key) {
   state.adminSection = key;
@@ -4270,7 +4299,7 @@ function buildTimePdf(data, f) {
 function buildRefurb(r) {
   const mapped = ISSUE_TYPE_TO_DEVICE[r.issueType];
   const x = { ...r, id: -r.id, refurbId: r.id, isRefurb: true, deviceCategory: mapped ? mapped.category : null,
-    deviceSubtype: mapped ? (r.subtype && (r.subtype === mapped.subtype || (mapped.alt || []).includes(r.subtype)) ? r.subtype : mapped.subtype) : null,
+    deviceSubtype: mapped ? (subOk(mapped, r.subtype) ? r.subtype : mapped.subtype) : null,
     deviceRow: r.model || null };
   x.bookedSec = r.state === "done" && r.bookMinutes != null ? r.bookMinutes * 60 : multiRepairMinutesFor(x, refurbRepairs(x)) * 60;
   return x;
@@ -4330,7 +4359,7 @@ function renderRefurbDevice(f) {
   const typeOpts = RS_ISSUE_TYPES.map(it => `<option value="${esc(it)}" ${f.issueType === it ? "selected" : ""}>${ISSUE_TYPE_ICONS[it] || ""} ${esc(it)}</option>`).join("");
   const mapped = ISSUE_TYPE_TO_DEVICE[f.issueType];
   const cat = mapped && state.bookTimeCategories[mapped.category];
-  const subKeys = mapped && cat ? [mapped.subtype, ...(mapped.alt || [])].filter(k => cat.subtypes[k]) : [];
+  const subKeys = subKeysFor(mapped, cat).filter(k => cat.subtypes[k].rows.length);
   const opt = (k, r) => `<option value="${esc(k + "|" + r)}" ${f.deviceSubtype === k && f.deviceRow === r ? "selected" : ""}>${esc(r)}</option>`;
   const modelOpts = subKeys.length === 1 ? cat.subtypes[subKeys[0]].rows.map(r => opt(subKeys[0], r)).join("")
     : subKeys.map(k => `<optgroup label="${esc(cat.subtypes[k].label)}">${cat.subtypes[k].rows.map(r => opt(k, r)).join("")}</optgroup>`).join("");

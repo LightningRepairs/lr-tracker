@@ -6,7 +6,7 @@ import { signToken, verifyToken, signSetupToken, verifySetupToken, signPublicTok
 import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
          publicAccessInfo, setPublicPin, publicLogin, publicStillOn } from "../../lib/signin.mjs";
 import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
-import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS } from "../../lib/booktime.mjs";
+import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS, subOk } from "../../lib/booktime.mjs";
 import {
   getTickets, getUsers, assignTicket, setTicketIssueType, postComment, invalidate, patchCachedTicket, probeRs, RsError, RS_SUBDOMAIN,
   whoIsKey, defaultKey, forgetDefaultKey, setTicketDueDate, getMoney, listTimers, timerOp, getNotesToday, ticketsWithoutInvoice,
@@ -1119,7 +1119,7 @@ async function refurbMinutes(r) {
   const bookTimes = (await db()`select value from settings where key = 'book_times'`)[0]?.value || {};
   const mapped = ISSUE_TYPE_TO_DEVICE[r.issue_type];
   if (!mapped || !r.model) return 0;
-  const subtype = r.subtype && (r.subtype === mapped.subtype || (mapped.alt || []).includes(r.subtype)) ? r.subtype : mapped.subtype;
+  const subtype = subOk(mapped, r.subtype) ? r.subtype : mapped.subtype;
   const dev = { category: mapped.category, subtype, row: r.model };
   return multiRepairMinutes(bookTimes, dev, r.repairs || []);   // biggest repair full, the rest as add-ons
 }
@@ -1350,9 +1350,40 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
   return db().begin(async tx => {
     const [r] = await tx`select value from settings where key = 'book_times' for update`;
     const bt = r?.value || {};
+    const label = String(name ?? "").trim().slice(0, 60);
+    // Sub-types (sections like Phone / Tablet / Watch): add one, rename one, remove an added one.
+    if (op === "addSub") {
+      const c = bt?.[cat];
+      if (!c) throw new HttpError(400, "Unknown category");
+      if (!label) throw new HttpError(400, "Name is empty");
+      if (Object.values(c.subtypes).some(s => s.label.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
+      let key = "c_" + (label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "sub"), n = 2;
+      while (c.subtypes[key]) key = key.replace(/_\d+$/, "") + "_" + n++;
+      // Starts with the same repair types as the category's first sheet (no models) — rename / remove as needed.
+      const first = Object.values(c.subtypes)[0];
+      const columns = first ? [...first.columns] : ["Diagnostics", "Misc Repair"];
+      if (!columns.includes("Misc Repair")) columns.splice(columns[0] === "Diagnostics" ? 1 : 0, 0, "Misc Repair");
+      c.subtypes[key] = { label, rows: [], columns, data: {}, addOnData: {} };
+      await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
+      return { ok: true, key };
+    }
     const g = bt?.[cat]?.subtypes?.[sub];
     if (!g) throw new HttpError(400, "Unknown category/sub-type");
-    const label = String(name ?? "").trim().slice(0, 60);
+    if (op === "renameSub") {
+      if (!label) throw new HttpError(400, "Name is empty");
+      if (Object.entries(bt[cat].subtypes).some(([k, s]) => k !== sub && s.label.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
+      g.label = label;   // only the name people see; the key (and everything pointing at it) stays
+      await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
+      return { ok: true };
+    }
+    if (op === "delSub") {
+      if (!/^c_/.test(sub)) throw new HttpError(400, "Only sections you added can be removed");
+      delete bt[cat].subtypes[sub];
+      await tx`update ticket_state set device_subtype = null, device_row = null, repair_type = null, addons = '[]' where device_subtype = ${sub}`;
+      await tx`update refurbs set subtype = null, model = null where subtype = ${sub} and state = 'open'`;
+      await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
+      return { ok: true };
+    }
     if (op === "addRow" || op === "addCol") {
       if (!label) throw new HttpError(400, "Name is empty");
       const list = op === "addRow" ? g.rows : g.columns;
@@ -1406,7 +1437,7 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
         await tx`update ticket_state set device_row = ${label} where device_category = ${cat} and device_subtype = ${sub} and device_row = ${old}`;
         const refs = await tx`select id, issue_type, subtype from refurbs where model = ${old}`;
         const mine = refs.filter(x => { const m = ISSUE_TYPE_TO_DEVICE[x.issue_type]; if (!m || m.category !== cat) return false;
-          const st = x.subtype && (x.subtype === m.subtype || (m.alt || []).includes(x.subtype)) ? x.subtype : m.subtype; return st === sub; }).map(x => x.id);
+          const st = subOk(m, x.subtype) ? x.subtype : m.subtype; return st === sub; }).map(x => x.id);
         if (mine.length) await tx`update refurbs set model = ${label} where id = any(${mine})`;
       }
     } else if (op === "delRow") {
