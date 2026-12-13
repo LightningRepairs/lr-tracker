@@ -573,7 +573,9 @@
   .breadcrumb { margin-bottom: 10px; }
   .booktime-grid { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12.5px; }
   .booktime-grid th, .booktime-grid td { padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-  .booktime-grid thead th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); text-align: center; font-weight: 600; }
+  .booktime-grid thead th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); text-align: center; font-weight: 600; white-space: normal; min-width: 58px; max-width: 78px; line-height: 1.25; vertical-align: bottom; }
+  .booktime-grid thead th:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+  .booktime-row-label { z-index: 1; }
   .booktime-row-label { font-weight: 700; position: sticky; left: 0; background: var(--surface); }
   .booktime-grid .booktime-input { width: 54px; }
   .booktime-stacked-section { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
@@ -1596,7 +1598,7 @@ function render() {
   if (savedId) {
     const el = document.getElementById(savedId);
     if (el) {
-      el.focus();
+      el.focus({ preventScroll: true });
       if (savedStart !== null && el.setSelectionRange) {
         try { el.setSelectionRange(savedStart, savedEnd); } catch (e) {}
       }
@@ -3396,7 +3398,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-100";
+const APP_BUILD = "52-101";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -4001,7 +4003,7 @@ function renderBookTimeCategory() {
   }).join("");
   const moduleNames = order.map(subKey => cat.subtypes[subKey].label).join(", ");
   return `
-    <div class="panel" style="overflow-x:auto;">
+    <div class="panel bt-scroll" style="overflow-x:auto;" data-keep-scroll="bt-grid">
       <div class="breadcrumb"><button class="btn ghost small" onclick="backToBookTimeHome()">&larr; Book Time Database</button></div>
       <h2>${esc(cat.label)}</h2>
       <div class="bt-mode">
