@@ -135,6 +135,8 @@ export default async (req, context) => {
         switch (route) {
           case "/admin/booktime-cell":      return json(await setBookTimeCell(body));
           case "/admin/booktime-structure": return json(await editBookTimeStructure(body));
+          case "/admin/booktime-import":    return json(await importBookTimes(me, body));
+          case "/admin/booktime-undo-import": return json(await undoBookTimeImport());
           case "/admin/threshold":          return json(await setSetting("over_book_threshold_pct", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/manual-time-note":   return json(await setSetting("manual_time_note", !!body.on));
           case "/admin/role-goal":          return json(await setRoleGoal(body));
@@ -184,6 +186,11 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/admin/report") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
       return json(await report(url.searchParams));
+    }
+    if (req.method === "GET" && route === "/admin/booktime-backup") {
+      if (!me.is_admin) throw new HttpError(403, "Admins only");
+      const [b] = await db()`select value from settings where key = 'book_times_backup'`;
+      return json(b?.value ? { at: b.value.at, by: b.value.by } : null);
     }
     if (req.method === "GET" && route === "/admin/public-access") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
@@ -1257,8 +1264,82 @@ async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value, addon }) {
   });
 }
 
+/* ---------- Book Time Database import (from the Excel / CSV export) ----------
+   Each sub-type in the file REPLACES that sheet's models, repair types and minutes (sheets not in the file are left
+   alone). Diagnostics and Misc Repair always stay. dryRun = just say what would change. The sheet as it was before
+   the last import is kept, so it can be undone. */
+const btNum = (col, raw) => {
+  const t = String(raw ?? "").trim(); if (t === "" || /^n\/?a$/i.test(t) || t === "—" || t === "-") return null;
+  const n = Number(t.replace(/[$,]/g, "")); if (!Number.isFinite(n) || n < 0) throw new HttpError(400, `“${t}” isn't a number of minutes (${col})`);
+  return col === "Misc Repair" ? Math.round(n * 100) / 100 : Math.round(n);
+};
+async function importBookTimes(me, { subs, dryRun }) {
+  if (!Array.isArray(subs) || !subs.length) throw new HttpError(400, "Nothing to import — no book time sheets found in that file");
+  return db().begin(async tx => {
+    const [r] = await tx`select value from settings where key = 'book_times' for update`;
+    const bt = r?.value || {}, before = JSON.parse(JSON.stringify(bt));
+    const report = [], skipped = [];
+    for (const s of subs.slice(0, 60)) {
+      const g = bt?.[s.cat]?.subtypes?.[s.sub];
+      if (!g) { skipped.push(`${s.cat}/${s.sub}`); continue; }
+      const clean = x => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+      const rows = [], cols = [];
+      for (const x of s.rows || []) { const v = clean(x); if (v && !rows.some(y => y.toLowerCase() === v.toLowerCase())) rows.push(v); }
+      for (const x of s.columns || []) { const v = clean(x); if (v && !cols.some(y => y.toLowerCase() === v.toLowerCase())) cols.push(v); }
+      if (!rows.length) throw new HttpError(400, `${g.label}: no models in the file`);
+      for (const c of [...SPECIAL_COLS].reverse()) if (g.columns.includes(c) && !cols.includes(c)) cols.unshift(c);   // Diagnostics / Misc Repair stay if the sheet has them
+      const data = {}, addOnData = {};
+      for (const row of rows) {
+        data[row] = {};
+        const srcRow = Object.entries(s.data || {}).find(([k]) => clean(k).toLowerCase() === row.toLowerCase())?.[1];
+        for (const c of cols) {
+          const raw = srcRow ? Object.entries(srcRow).find(([k]) => clean(k).toLowerCase() === c.toLowerCase())?.[1] : undefined;
+          let v = raw === undefined ? (SPECIAL_COLS.includes(c) ? (g.data?.[row]?.[c] ?? null) : null) : btNum(c, raw);
+          if (c === "Misc Repair" && v == null) v = g.data?.[row]?.[c] ?? 30;   // a blank Misc Repair keeps its number (30 for a new model)
+          data[row][c] = v;
+        }
+        // Add-ons: from the file if it has them, otherwise keep this model's current add-on minutes.
+        const srcAo = s.hasAddons ? Object.entries(s.addOnData || {}).find(([k]) => clean(k).toLowerCase() === row.toLowerCase())?.[1] : g.addOnData?.[row];
+        for (const c of cols) {
+          if (SPECIAL_COLS.includes(c) || data[row][c] == null) continue;
+          const raw = srcAo ? Object.entries(srcAo).find(([k]) => clean(k).toLowerCase() === c.toLowerCase())?.[1] : undefined;
+          const v = raw === undefined ? null : btNum(`${c} add-on`, raw);
+          if (v != null) (addOnData[row] ||= {})[c] = v;
+        }
+      }
+      // What changes, for the confirm box.
+      const addedRows = rows.filter(x => !g.rows.includes(x)), goneRows = g.rows.filter(x => !rows.includes(x));
+      const addedCols = cols.filter(x => !g.columns.includes(x)), goneCols = g.columns.filter(x => !cols.includes(x));
+      let cells = 0;
+      for (const row of rows) for (const c of cols) {
+        if ((g.data?.[row]?.[c] ?? null) !== data[row][c]) cells++;
+        if ((g.addOnData?.[row]?.[c] ?? null) !== (addOnData[row]?.[c] ?? null)) cells++;
+      }
+      const reordered = !addedRows.length && !goneRows.length && rows.join("\u0001") !== g.rows.join("\u0001");
+      if (cells || addedRows.length || goneRows.length || addedCols.length || goneCols.length || reordered || cols.join("\u0001") !== g.columns.join("\u0001"))
+        report.push({ label: g.label, cells, addedRows, goneRows, addedCols, goneCols, reordered });
+      Object.assign(g, { rows, columns: cols, data, addOnData });
+    }
+    if (!dryRun && report.length) {
+      await tx`insert into settings (key, value) values ('book_times_backup', ${tx.json({ at: new Date().toISOString(), by: me.name, value: before })})
+               on conflict (key) do update set value = excluded.value`;
+      await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
+    }
+    return { ok: true, dryRun: !!dryRun, changes: report, skipped };
+  });
+}
+async function undoBookTimeImport() {
+  return db().begin(async tx => {
+    const [b] = await tx`select value from settings where key = 'book_times_backup' for update`;
+    if (!b?.value?.value) throw new HttpError(400, "There's no import to undo");
+    await tx`update settings set value = ${tx.json(b.value.value)} where key = 'book_times'`;
+    await tx`delete from settings where key = 'book_times_backup'`;
+    return { ok: true };
+  });
+}
+
 // Add/remove a model (row) or repair type (column) in one Book Time Database sub-type.
-async function editBookTimeStructure({ cat, sub, op, name, index }) {
+async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
   return db().begin(async tx => {
     const [r] = await tx`select value from settings where key = 'book_times' for update`;
     const bt = r?.value || {};
@@ -1271,6 +1352,11 @@ async function editBookTimeStructure({ cat, sub, op, name, index }) {
       if (list.some(x => x.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
       if (op === "addRow") { g.rows.push(label); g.data[label] = Object.fromEntries(g.columns.map(c => [c, c === "Misc Repair" ? 30 : null])); }
       else { g.columns.push(label); for (const row of g.rows) g.data[row][label] = null; }
+    } else if (op === "moveRow") {
+      // Re-order models: move the one at `index` to position `to` (the minutes travel with it — they're keyed by name).
+      const from = Number(index), dest = Math.max(0, Math.min(g.rows.length - 1, Number(to)));
+      if (!Number.isInteger(from) || g.rows[from] == null || !Number.isInteger(dest)) throw new HttpError(400, "Unknown model");
+      const [m] = g.rows.splice(from, 1); g.rows.splice(dest, 0, m);
     } else if (op === "renameRow") {
       // Rename a model: keeps its minutes and add-on minutes, and moves tickets/refurbs that use the old name.
       const old = g.rows[index];

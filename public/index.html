@@ -659,6 +659,13 @@
   .bt-ao-mode td.bt-ao-cell { background: color-mix(in srgb, var(--brand-blue) 7%, transparent); }
   .bt-ao-full { font-size: 10.5px; color: var(--text-muted); text-align: center; margin-top: 1px; }
   .bt-ren { margin-left: 2px; }
+  .bt-io { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
+  .bt-io-label { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-right: 4px; }
+  .bt-io label.btn { cursor: pointer; }
+  .bt-io label.btn.disabled { opacity: .5; pointer-events: none; }
+  .bt-move { display: inline-flex; flex-direction: column; vertical-align: middle; margin-right: 6px; line-height: 1; }
+  .bt-move .bt-del { font-size: 9px; padding: 0 3px; line-height: 1.15; }
+  .bt-move .bt-del:disabled { opacity: .25; cursor: default; }
   .bt-addon-row td { border-top: 2px solid var(--border); background: color-mix(in srgb, var(--brand-blue) 6%, transparent); }
   .bt-addon-row .booktime-row-label { font-weight: 700; }
   .bt-misc, .bt-misc-h { background: color-mix(in srgb, var(--warning) 14%, transparent); }
@@ -1957,6 +1964,7 @@ function applyRoute() {
   if (state.adminSection === "schedule") setTimeout(() => loadSchedule(), 0);
   if (state.adminSection === "mobile") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
   if (state.adminSection === "consult") setTimeout(ctOpen, 0);
+  if (state.adminSection === "booktime") setTimeout(btLoadBackup, 0);
   if (state.adminSection === "public") setTimeout(loadPublicAccess, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
@@ -3383,7 +3391,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-96";
+const APP_BUILD = "52-98";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3772,6 +3780,14 @@ function renderBookTimeHome() {
       <h2>Book Time Database</h2>
       <div class="meter-note" style="margin-bottom:10px;">Standard repair times by device type — click into a category to view/edit the grid.</div>
       <div class="booktime-entry-grid">${categoryCards}</div>
+      <div class="bt-io">
+        <span class="bt-io-label">Export / import</span>
+        <button class="btn small" onclick="btExport('xlsx')" ${state.btIoBusy ? "disabled" : ""}>⬇ Excel</button>
+        <button class="btn small" onclick="btExport('csv')" ${state.btIoBusy ? "disabled" : ""}>⬇ CSV</button>
+        <label class="btn small ${state.btIoBusy ? "disabled" : ""}">⬆ Import…<input id="bt-import-file" type="file" accept=".xlsx,.csv" hidden onchange="btImport(this.files[0]); this.value = ''"></label>
+        ${state.btBackup ? `<button class="btn small ghost" onclick="btUndoImport()" title="Put the Book Time Database back the way it was before the import on ${esc(new Date(state.btBackup.at).toLocaleString())}">↶ Undo last import</button>` : ""}
+        <div class="meter-note" style="flex-basis:100%">Excel: one tab per device type (plus an “add-ons” tab for each). CSV: one line per model + repair. Edit it, then import — you'll see what changes before anything is saved. Use ✎ (not the file) to rename a model, so tickets using it follow along.</div>
+      </div>
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--grid); font-size:12.5px; color:var(--text-secondary);">
         Logged time within
         <input id="threshold-input" class="booktime-input" style="width:48px" type="number" min="0" value="${esc(state.overBookThresholdPct)}" onchange="setThreshold(this.value)">
@@ -3779,6 +3795,131 @@ function renderBookTimeHome() {
       </div>
     </div>
   `;
+}
+/* ---------- Book Time Database export / import ---------- */
+const BT_MARK = "LR book times";
+function btSheets() {   // [{cat, sub, g}] in page order
+  const out = [];
+  for (const cat of [...CATEGORY_ORDER.filter(k => state.bookTimeCategories[k]), ...Object.keys(state.bookTimeCategories).filter(k => !CATEGORY_ORDER.includes(k))]) {
+    const c = state.bookTimeCategories[cat];
+    for (const sub of [...(STACK_ORDER_BY_CATEGORY[cat] || []).filter(k => c.subtypes[k]), ...Object.keys(c.subtypes).filter(k => !(STACK_ORDER_BY_CATEGORY[cat] || []).includes(k))])
+      out.push({ cat, sub, g: c.subtypes[sub] });
+  }
+  return out;
+}
+async function btExport(kind) {
+  const stamp = fileStamp(new Date()), list = btSheets();
+  try {
+    if (kind === "csv") {
+      const q = v => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const lines = [["Category", "Sub-type", "Model", "Repair type", "Minutes", "Add-on minutes", "Category key", "Sub-type key"].join(",")];
+      for (const { cat, sub, g } of list) for (const row of g.rows) for (const c of g.columns)
+        lines.push([state.bookTimeCategories[cat].label, g.label, row, c, g.data[row]?.[c] ?? "", SPECIAL_COLS.includes(c) ? "" : (g.addOnData?.[row]?.[c] ?? ""), cat, sub].map(q).join(","));
+      downloadBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv" }), `book-times-${stamp}.csv`);
+      return;
+    }
+    state.btIoBusy = true; render();
+    await loadScriptOnce("/vendor/exceljs.bare.min.js");
+    const wb = new ExcelJS.Workbook(), used = new Set();
+    const nameFor = base => { let n = base.replace(/[\[\]:*?\/\\]/g, "-").slice(0, 31), i = 2; while (used.has(n.toLowerCase())) n = `${base.slice(0, 27)} (${i++})`; used.add(n.toLowerCase()); return n; };
+    for (const { cat, sub, g } of list) {
+      for (const addon of [false, true]) {
+        const cols = addon ? g.columns.filter(c => !SPECIAL_COLS.includes(c)) : g.columns;
+        const ws = wb.addWorksheet(nameFor(addon ? `${g.label} add-ons` : g.label));
+        ws.addRow([BT_MARK, cat, sub, addon ? "add-ons" : "repair times", addon ? "Minutes when done ON TOP OF another repair. Blank = can't be an add-on." : "Minutes. Blank = N/A. Misc Repair = minutes per $100 profit. Don't edit this row."]);
+        ws.addRow(["Model", ...cols]);
+        for (const row of g.rows) ws.addRow([row, ...cols.map(c => (addon ? g.addOnData?.[row]?.[c] : g.data[row]?.[c]) ?? null)]);
+        ws.getRow(1).font = { italic: true, color: { argb: "FF888888" } };
+        ws.getRow(2).font = { bold: true };
+        ws.getColumn(1).width = 26; cols.forEach((_, i) => { ws.getColumn(i + 2).width = Math.max(10, Math.min(22, cols[i].length + 3)); });
+        ws.views = [{ state: "frozen", xSplit: 1, ySplit: 2 }];
+      }
+    }
+    downloadBlob(new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `book-times-${stamp}.xlsx`);
+  } catch (e) { showToast(e.message, "error"); }
+  finally { state.btIoBusy = false; render(); }
+}
+// Read an exported file back into [{cat, sub, rows, columns, data, addOnData, hasAddons}].
+function btParseCsv(text) {
+  const recs = []; let row = [], cur = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cur); cur = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cur); recs.push(row); row = []; cur = ""; }
+    else cur += ch;
+  }
+  if (cur !== "" || row.length) { row.push(cur); recs.push(row); }
+  const head = (recs.shift() || []).map(h => h.replace(/^\ufeff/, "").trim().toLowerCase());
+  const ix = n => head.indexOf(n);
+  const need = ["model", "repair type", "minutes", "category key", "sub-type key"];
+  if (need.some(n => ix(n) < 0)) throw new Error("That CSV isn't a book time export (it needs Model, Repair type, Minutes, Category key and Sub-type key columns)");
+  const subs = new Map();
+  for (const r of recs) {
+    if (!r.some(x => x.trim())) continue;
+    const cat = r[ix("category key")]?.trim(), sub = r[ix("sub-type key")]?.trim(), model = r[ix("model")]?.trim(), col = r[ix("repair type")]?.trim();
+    if (!cat || !sub || !model || !col) continue;
+    const k = cat + "/" + sub;
+    if (!subs.has(k)) subs.set(k, { cat, sub, rows: [], columns: [], data: {}, addOnData: {}, hasAddons: ix("add-on minutes") >= 0 });
+    const s = subs.get(k);
+    if (!s.rows.includes(model)) s.rows.push(model);
+    if (!s.columns.includes(col)) s.columns.push(col);
+    (s.data[model] ||= {})[col] = r[ix("minutes")] ?? "";
+    if (s.hasAddons) (s.addOnData[model] ||= {})[col] = r[ix("add-on minutes")] ?? "";
+  }
+  return [...subs.values()];
+}
+async function btParseXlsx(buf) {
+  await loadScriptOnce("/vendor/exceljs.bare.min.js");
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
+  const val = c => { let v = c?.value; if (v && typeof v === "object") v = v.result ?? v.text ?? (v.richText ? v.richText.map(t => t.text).join("") : ""); return v == null ? "" : String(v).trim(); };
+  const subs = new Map();
+  wb.eachSheet(ws => {
+    const r1 = ws.getRow(1);
+    if (val(r1.getCell(1)) !== BT_MARK) return;
+    const cat = val(r1.getCell(2)), sub = val(r1.getCell(3)), addon = /add/i.test(val(r1.getCell(4)));
+    const k = cat + "/" + sub;
+    if (!subs.has(k)) subs.set(k, { cat, sub, rows: [], columns: [], data: {}, addOnData: {}, hasAddons: false });
+    const s = subs.get(k), head = [];
+    ws.getRow(2).eachCell({ includeEmpty: true }, (c, i) => { if (i > 1) head[i] = val(c); });
+    for (let ri = 3; ri <= ws.rowCount; ri++) {
+      const row = ws.getRow(ri), model = val(row.getCell(1));
+      if (!model) continue;
+      if (!addon && !s.rows.includes(model)) s.rows.push(model);
+      head.forEach((col, i) => { if (!col) return; const v = val(row.getCell(i));
+        if (addon) (s.addOnData[model] ||= {})[col] = v; else { (s.data[model] ||= {})[col] = v; } });
+    }
+    if (addon) s.hasAddons = true; else s.columns = head.filter(Boolean);
+  });
+  const list = [...subs.values()].filter(s => s.rows.length);
+  if (!list.length) throw new Error("No book time tabs found in that Excel file — export one first and edit that");
+  return list;
+}
+async function btImport(file) {
+  if (!file) return;
+  state.btIoBusy = true; render();
+  try {
+    const subs = /\.csv$/i.test(file.name) ? btParseCsv(await file.text()) : await btParseXlsx(await file.arrayBuffer());
+    const dry = await api("/admin/booktime-import", { subs, dryRun: true });
+    if (!dry.changes.length) { showToast("Nothing to change — the file matches what's saved"); return; }
+    const lines = dry.changes.map(c => `• ${c.label}: ` + [c.cells ? `${c.cells} cell${c.cells === 1 ? "" : "s"} changed` : "",
+      c.addedRows.length ? `new models: ${c.addedRows.join(", ")}` : "", c.goneRows.length ? `REMOVED models: ${c.goneRows.join(", ")}` : "",
+      c.addedCols.length ? `new repair types: ${c.addedCols.join(", ")}` : "", c.goneCols.length ? `REMOVED repair types: ${c.goneCols.join(", ")}` : "",
+      c.reordered ? "models re-ordered" : ""].filter(Boolean).join("; "));
+    if (dry.skipped.length) lines.push(`(Skipped — not in this database: ${dry.skipped.join(", ")})`);
+    if (!confirm(`Import ${file.name}?\n\n${lines.join("\n")}\n\nYou can undo this afterwards.`)) return;
+    await api("/admin/booktime-import", { subs, dryRun: false });
+    await loadState(); await btLoadBackup();
+    showToast("Book times imported");
+  } catch (e) { showToast(e.message, "error"); }
+  finally { state.btIoBusy = false; render(); }
+}
+async function btLoadBackup() { try { state.btBackup = await api("/admin/booktime-backup"); } catch (e) { state.btBackup = null; } render(); }
+async function btUndoImport() {
+  if (!confirm("Undo the last import? The Book Time Database goes back to how it was right before it (edits made since then are lost).")) return;
+  try { await api("/admin/booktime-undo-import", {}); await loadState(); state.btBackup = null; showToast("Import undone"); } catch (e) { showToast(e.message, "error"); }
+  render();
 }
 function renderBookTimeGridTable(catKey, subKey, sub) {
   const a = `${jsArg(catKey)}, ${jsArg(subKey)}`;
@@ -3796,7 +3937,7 @@ function renderBookTimeGridTable(catKey, subKey, sub) {
   };
   const bodyRows = sub.rows.map((rowLabel, ri) => `
     <tr>
-      <td class="booktime-row-label">${esc(rowLabel)} <button class="bt-del bt-ren" title="Rename model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'renameRow', ${ri})">✎</button><button class="bt-del" title="Remove model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'delRow', ${ri})">✕</button></td>
+      <td class="booktime-row-label"><span class="bt-move"><button class="bt-del" title="Move up" ${ri === 0 ? "disabled" : ""} onclick="moveBookTimeRow(${a}, ${ri}, ${ri - 1})">▲</button><button class="bt-del" title="Move down" ${ri === sub.rows.length - 1 ? "disabled" : ""} onclick="moveBookTimeRow(${a}, ${ri}, ${ri + 1})">▼</button></span>${esc(rowLabel)} <button class="bt-del bt-ren" title="Rename model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'renameRow', ${ri})">✎</button><button class="bt-del" title="Remove model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'delRow', ${ri})">✕</button></td>
       ${sub.columns.map((c, ci) => cell(rowLabel, ri, c, ci)).join("")}
     </tr>
   `).join("");
@@ -3812,6 +3953,14 @@ function renderBookTimeGridTable(catKey, subKey, sub) {
       <button class="btn small" onclick="editBookTimeStructure(${a}, 'addCol')">+ Add repair type</button>
     </div>
   `;
+}
+// ▲/▼ next to a model: re-order (instant on screen, saved in the background).
+async function moveBookTimeRow(catKey, subKey, from, to) {
+  const sub = state.bookTimeCategories[catKey].subtypes[subKey];
+  if (to < 0 || to >= sub.rows.length) return;
+  await mutate("/admin/booktime-structure", { cat: catKey, sub: subKey, op: "moveRow", index: from, to }, () => {
+    const [m] = sub.rows.splice(from, 1); sub.rows.splice(to, 0, m);
+  });
 }
 async function editBookTimeStructure(catKey, subKey, op, index) {
   const sub = state.bookTimeCategories[catKey].subtypes[subKey];
@@ -3998,7 +4147,7 @@ async function setLaborCategory(name) {
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
-    const s = document.createElement("script"); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error("Couldn't load the PDF maker"));
+    const s = document.createElement("script"); s.src = src; s.onload = resolve; s.onerror = () => reject(new Error(/exceljs/.test(src) ? "Couldn't load the Excel reader" : "Couldn't load the PDF maker"));
     document.head.appendChild(s);
   });
 }
