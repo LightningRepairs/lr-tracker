@@ -3377,7 +3377,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-92";
+const APP_BUILD = "52-93";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -6185,8 +6185,8 @@ function renderCardSalesTab() {
       </div>
       <div class="card-actions card-cols">
         <div class="card-col">
-          ${btn(info.today, "Download today's report")}
-          ${sendBtn(info.today, "Send today's report")}
+          ${btn(info.today, `Download today's report${info.today !== state.today ? ` (${shortDay(info.today)})` : ""}`)}
+          ${sendBtn(info.today, `Send today's report${info.today !== state.today ? ` (${shortDay(info.today)})` : ""}`)}
         </div>
         <div class="card-col">
           ${btn(info.previous, `Download previous day's report (${shortDay(info.previous)})`)}

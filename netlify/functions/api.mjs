@@ -25,7 +25,7 @@ import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, se
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
 import { getAutoSettings, cleanAutoSettings, webhookInfo, setWebhook, sendCardReport, lastAutoRun, sendReportNow, discordReady, pingWebhook, getSendMessage, setSendMessage } from "../../lib/ccauto.mjs";
-import { syncCardSales, syncPastDay, cardSalesFor, valorDiagnose, previousBusinessDay, valorConfigured, valorReaders, namedReaders, ValorError } from "../../lib/valor.mjs";
+import { syncCardSales, syncPastDay, cardSalesFor, valorDiagnose, previousBusinessDay, cardToday, valorConfigured, valorReaders, namedReaders, ValorError } from "../../lib/valor.mjs";
 
 // Time budgets so a page load always answers well inside Netlify's ~10s function limit.
 const TICKETS_WAIT_MS = 4500, USERS_WAIT_MS = 3000;
@@ -1002,7 +1002,7 @@ async function canSeeCardSales(me) {
 // What the Card sales tab needs to draw itself (no Valor call).
 async function cardSalesInfo(me) {
   if (!(await canSeeCardSales(me))) throw new HttpError(403, "Card sales reports need the Sales, Float, Assistant Manager or Manager role (ask an admin)");
-  const t0 = today();
+  const t0 = cardToday();   // Sunday → Saturday (closed Sundays)
   return { configured: valorConfigured(), today: t0, previous: previousBusinessDay(t0), readers: (await namedReaders()).map(r => ({ id: r.id, name: r.name })),
            discord: await discordReady().catch(() => false) };
 }
@@ -1011,21 +1011,22 @@ async function cardSalesSend(me, b) {
   const params = new URLSearchParams({ day: String(b.day || ""), reader: String(b.reader || "") });
   const d = await cardSales(me, params, { via: "discord" });
   const label = d.reader ? (d.readers.find(x => x.id === d.reader) || {}).name || "Reader" : "All readers";
-  try { await sendReportNow({ d, label, isToday: d.day === d.today, by: me.name }); }
+  try { await sendReportNow({ d, label, isToday: d.day === d.today && d.live, by: me.name }); }
   catch (e) { throw new HttpError(400, e.message); }
   return { ok: true, day: d.day, reader: label };
 }
 // One report, pulled from Valor right now. reader = a reader id, or "all".
 async function cardSales(me, params, { via = "download" } = {}) {
   if (!(await canSeeCardSales(me))) throw new HttpError(403, "Card sales reports need the Sales, Float, Assistant Manager or Manager role (ask an admin)");
-  const t0 = today(), prev = previousBusinessDay(t0);
+  // On a Sunday "today" means Saturday and the previous day Friday (closed Sundays).
+  const real = today(), t0 = cardToday(real), prev = previousBusinessDay(t0);
   const day = params.get("day") || t0;
   if (day !== t0 && day !== prev) throw new HttpError(403, "Card sales can only be pulled for today and the previous business day");
   if (!valorConfigured()) throw new HttpError(400, "Valor isn't set up yet — add the VALOR_ keys in Netlify and redeploy");
   const readers = (await namedReaders()).map(r => ({ id: r.id, name: r.name }));
   const reader = params.get("reader") === "all" ? null : (readers.some(r => r.id === params.get("reader")) ? params.get("reader") : readers[0].id);
   let errors = [];
-  if (day === t0) {
+  if (day === real) {
     const r = await syncCardSales({ maxAgeSec: 0, reader });
     errors = r.errors;
   } else {
@@ -1040,7 +1041,7 @@ async function cardSales(me, params, { via = "download" } = {}) {
     // Only downloads notify the admins — Discord sends don't.
     if (via === "download") await db()`insert into notifications (kind, person_id, data) values ('cc_report', ${me.id}, ${db().json({ day, reader: readerName, via, position: (await db()`select position from attendance where person_id = ${me.id} and work_date = ${t0}`)[0]?.position || null })})`;
   } catch (e) { console.warn("notify", e.message); }
-  return { today: t0, previous: prev, readers, reader, ...r, warning: errors.length ? errors.join(" · ") : null };
+  return { today: t0, previous: prev, live: t0 === real, readers, reader, ...r, warning: errors.length ? errors.join(" · ") : null };
 }
 
 /* ---------------- 🔔 notifications (admins) ---------------- */
