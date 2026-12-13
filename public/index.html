@@ -2607,8 +2607,8 @@ function renderDiagPrompt(t) {
          <button class="btn small ghost" onclick="diagBack(${t.id})">← Back</button></span>`
     : `<span class="need-q">${esc(dq.q)}</span>
        <span class="diag-btns">
-         <button class="btn diag-choice diag-no" onclick="answerDiag(${t.id}, false, false, true)"><b>Not a diagnosis</b><span>This device was checked in pre-diagnosed</span></button>
-         <button class="btn diag-choice diag-yes" onclick="diagYes(${t.id})"><b>Diagnosis Complete</b><span>${esc(dq.yes)}</span></button>
+         <button class="btn diag-choice diag-yes" onclick="answerDiag(${t.id}, false, false, true)"><b>Not a Diagnosis</b><span>This device was checked in pre-diagnosed</span></button>
+         <button class="btn diag-choice diag-yes" onclick="diagYes(${t.id})"><b>Diagnosis Completed</b><span>${esc(dq.yes)}</span></button>
          <button class="btn diag-choice diag-no" onclick="answerDiag(${t.id}, false)"><b>Diagnosis Incomplete</b><span>${esc(dq.no)}</span></button></span>`;
   return `
     <div class="diag-prompt" data-need="diag-${t.id}">
@@ -3396,7 +3396,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-99";
+const APP_BUILD = "52-100";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
