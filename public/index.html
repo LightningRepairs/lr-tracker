@@ -2211,6 +2211,8 @@ function renderCreditBadges(t) {
   const badges = [];
   if (t.diagnosisClaimedBy) {
     badges.push(`<span class="diag-badge" title="Diagnosis credit claimed by ${esc(PEOPLE[t.diagnosisClaimedBy]?.name || t.diagnosisClaimedBy)} on ${esc(t.diagnosisClaimedAt)}">🩺 Diagnosed by ${esc(firstName(t.diagnosisClaimedBy))} &middot; ${esc(mdDay(t.diagnosisClaimedAt))}</span>`);
+  } else if (t.preDiagnosed) {
+    badges.push(`<span class="diag-badge" title="Checked in already diagnosed — no diagnosis credit on this ticket">🩺 pre-diagnosed</span>`);
   } else if (t.diagnosisLocked) {
     badges.push(`<span class="diag-badge" title="Diagnosis closed out — repair was completed before anyone claimed it">🩺 closed</span>`);
   }
@@ -2605,6 +2607,7 @@ function renderDiagPrompt(t) {
          <button class="btn small ghost" onclick="diagBack(${t.id})">← Back</button></span>`
     : `<span class="need-q">${esc(dq.q)}</span>
        <span class="diag-btns">
+         <button class="btn diag-choice diag-no" onclick="answerDiag(${t.id}, false, false, true)"><b>Not a diagnosis</b><span>This device was checked in pre-diagnosed</span></button>
          <button class="btn diag-choice diag-yes" onclick="diagYes(${t.id})"><b>Diagnosis Complete</b><span>${esc(dq.yes)}</span></button>
          <button class="btn diag-choice diag-no" onclick="answerDiag(${t.id}, false)"><b>Diagnosis Incomplete</b><span>${esc(dq.no)}</span></button></span>`;
   return `
@@ -2633,13 +2636,15 @@ function dismissNeed(id, kind) {
 }
 function diagYes(id) { state.diagStep[id] = "repair"; render(); }
 function diagBack(id) { delete state.diagStep[id]; render(); }
-async function answerDiag(ticketId, complete, bigRepair) {
+async function answerDiag(ticketId, complete, bigRepair, preDiagnosed = false) {
   const t = findTicket(ticketId);
   delete state.diagStep[ticketId];
-  const r = await mutate("/diagnosis", { ticketId, complete, bigRepair: !!bigRepair }, () => {
+  const r = await mutate("/diagnosis", { ticketId, complete, bigRepair: !!bigRepair, preDiagnosed }, () => {
     t.diagPrompt = null;
-    if (complete) { t.diagnosisLocked = true; t.diagnosisClaimedBy = state.me; t.diagnosisClaimedAt = state.today; }
+    if (preDiagnosed) { t.diagnosisLocked = true; t.preDiagnosed = true; }
+    else if (complete) { t.diagnosisLocked = true; t.diagnosisClaimedBy = state.me; t.diagnosisClaimedAt = state.today; }
   });
+  if (r && r.preDiagnosed) showToast("Marked pre-diagnosed — no diagnosis credit on this ticket");
   if (r && r.claimed) showToast(r.minutes ? `Diagnosis credit: +${r.minutes}m` : "Diagnosis credit taken (0m — repair credit still counts when it's resolved)");
 }
 function fmtTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; }
@@ -3391,7 +3396,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-98";
+const APP_BUILD = "52-99";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;

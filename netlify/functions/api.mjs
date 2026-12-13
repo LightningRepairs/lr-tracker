@@ -385,7 +385,7 @@ async function buildState(me, { force = false } = {}) {
       repairType: s.repair_type || null,
       addons: Array.isArray(s.addons) ? s.addons : [],
       diagnosisClaimedBy: s.diagnosis_claimed_by || null, diagnosisClaimedAt: dstr(s.diagnosis_claimed_at),
-      diagnosisLocked: !!s.diagnosis_locked,
+      diagnosisLocked: !!s.diagnosis_locked, preDiagnosed: !!s.pre_diagnosed,
       repairClaimedBy: s.repair_claimed_by || null, repairClaimedAt: dstr(s.repair_claimed_at),
       repairLocked: !!s.repair_locked,
       workLog: (workBy.get(t.id) || []).map(w => ({ personId: w.person_id, date: dstr(w.work_date), outcome: w.outcome, creditedMinutes: w.credited_minutes, loggedAt: ms(w.logged_at) })),
@@ -745,7 +745,7 @@ function reverseEffects(s, outcome, personId) {
     s.diagnosis_claimed_by = null; s.diagnosis_claimed_at = null; s.diagnosis_locked = false;
   } else if (outcome === "repair_completed" && s.repair_claimed_by === personId) {
     s.repair_claimed_by = null; s.repair_claimed_at = null; s.repair_locked = false;
-    if (!s.diagnosis_claimed_by) s.diagnosis_locked = false;
+    if (!s.diagnosis_claimed_by && !s.pre_diagnosed) s.diagnosis_locked = false;
   }
 }
 function applyEffects(s, outcome, personId, t0) {
@@ -912,13 +912,20 @@ async function setCredit(me, { ticketId, shares, primary }) {
 //  complete = true, big = true  → diagnosis credit = the ticket's Diagnostics book time (30m).
 //  complete = true, big = false → diagnosis credit taken but worth 0m (repair credit still counts when resolved).
 // Diagnosis can only ever be claimed ONCE per ticket — any person, any day.
-async function answerDiagnosis(me, { ticketId, complete, bigRepair }) {
+async function answerDiagnosis(me, { ticketId, complete, bigRepair, preDiagnosed }) {
   const id = ticketIdOf(ticketId);
   const t0 = today();
   return db().begin(async tx => {
     const [pr] = await tx`select * from diag_prompts where ticket_id = ${id} and state = 'pending' for update`;
     if (!pr) throw new HttpError(404, "There's no diagnosis question open for this ticket");
     if (pr.person_id !== me.id && !me.is_admin) throw new HttpError(403, "That question belongs to whoever had the ticket");
+    if (preDiagnosed) {
+      // Checked in already diagnosed: no diagnosis credit, and the question never comes back for this ticket.
+      await tx`insert into ticket_state (ticket_id) values (${id}) on conflict do nothing`;
+      await tx`update ticket_state set diagnosis_locked = true, pre_diagnosed = true, updated_at = now() where ticket_id = ${id}`;
+      await tx`update diag_prompts set state = 'prediagnosed', answered_at = now() where id = ${pr.id}`;
+      return { ok: true, claimed: false, preDiagnosed: true };
+    }
     if (!complete) {
       await tx`update diag_prompts set state = 'declined', answered_at = now() where id = ${pr.id}`;
       return { ok: true, claimed: false };
