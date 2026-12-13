@@ -1240,7 +1240,7 @@ async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value }) {
     const col = g.columns[colIdx];
     if (col == null) throw new HttpError(400, "Unknown cell");
     const trimmed = String(value ?? "").trim();
-    // Misc Repair is "$ of profit per 1 minute" (decimals OK); everything else is whole minutes.
+    // Misc Repair is "minutes per $100 of profit" (decimals OK, e.g. 25.55); everything else is whole minutes.
     const v = trimmed === "" ? null : (col === "Misc Repair" ? Math.max(0, Math.round((Number(trimmed) || 0) * 100) / 100) : Math.max(0, Math.round(Number(trimmed) || 0)));
     if (rowIdx === "addon") {                    // the Add-on row: same for every model of this device type
       if (SPECIAL_COLS.includes(col)) throw new HttpError(400, `${col} can't be an add-on`);
@@ -1269,7 +1269,7 @@ async function editBookTimeStructure({ cat, sub, op, name, index }) {
       if (!label) throw new HttpError(400, "Name is empty");
       const list = op === "addRow" ? g.rows : g.columns;
       if (list.some(x => x.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
-      if (op === "addRow") { g.rows.push(label); g.data[label] = Object.fromEntries(g.columns.map(c => [c, null])); }
+      if (op === "addRow") { g.rows.push(label); g.data[label] = Object.fromEntries(g.columns.map(c => [c, c === "Misc Repair" ? 30 : null])); }
       else { g.columns.push(label); for (const row of g.rows) g.data[row][label] = null; }
     } else if (op === "delRow") {
       const row = g.rows[index];

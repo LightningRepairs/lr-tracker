@@ -3377,7 +3377,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-94";
+const APP_BUILD = "52-95";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3777,14 +3777,14 @@ function renderBookTimeHome() {
 function renderBookTimeGridTable(catKey, subKey, sub) {
   const a = `${jsArg(catKey)}, ${jsArg(subKey)}`;
   const headerCells = sub.columns.map((c, ci) => c === "Misc Repair"
-    ? `<th class="bt-misc-h" title="Automatic book time for anything it can't identify: profit ÷ this many dollars = minutes">Misc Repair<div class="bt-sub">$ profit per 1 min</div></th>`
+    ? `<th class="bt-misc-h" title="Automatic book time for anything it can't identify: minutes per $100 of profit (e.g. 25.55 → $150 profit = 38 min)">Misc Repair<div class="bt-sub">min per $100 profit</div></th>`
     : `<th>${esc(c)} <button class="bt-del" title="Remove repair type “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'delCol', ${ci})">✕</button></th>`).join("");
   const rowKey = `${catKey}|${subKey}|row`, colKey = `${catKey}|${subKey}|col`;
   const bodyRows = sub.rows.map((rowLabel, ri) => `
     <tr>
       <td class="booktime-row-label">${esc(rowLabel)} <button class="bt-del" title="Remove model “${esc(rowLabel)}”" onclick="editBookTimeStructure(${a}, 'delRow', ${ri})">✕</button></td>
       ${sub.columns.map((c, ci) => `
-        <td class="${c === "Misc Repair" ? "bt-misc" : ""}"><input id="bt-${esc(catKey)}-${esc(subKey)}-${ri}-${ci}" class="booktime-input" type="number" min="0" step="${c === "Misc Repair" ? "0.5" : "1"}" value="${esc(sub.data[rowLabel][c] ?? '')}" placeholder="N/A" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, ${ri}, ${ci}, this.value)"></td>
+        <td class="${c === "Misc Repair" ? "bt-misc" : ""}"><input id="bt-${esc(catKey)}-${esc(subKey)}-${ri}-${ci}" class="booktime-input" type="number" min="0" step="${c === "Misc Repair" ? "0.01" : "1"}" value="${esc(sub.data[rowLabel][c] ?? '')}" placeholder="N/A" onchange="setBookTimeCell(${jsArg(catKey)}, ${jsArg(subKey)}, ${ri}, ${ci}, this.value)"></td>
       `).join("")}
     </tr>
   `).join("") + `
