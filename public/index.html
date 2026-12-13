@@ -665,6 +665,9 @@
   .bt-io-label { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-right: 4px; }
   .bt-io label.btn { cursor: pointer; }
   .bt-io label.btn.disabled { opacity: .5; pointer-events: none; }
+  .bt-col-tools { display: flex; justify-content: center; gap: 1px; margin-top: 3px; white-space: nowrap; }
+  .bt-col-tools .bt-del { font-size: 9px; padding: 0 2px; }
+  .bt-col-tools .bt-del:disabled { opacity: .25; cursor: default; }
   .bt-move { display: inline-flex; flex-direction: column; vertical-align: middle; margin-right: 6px; line-height: 1; }
   .bt-move .bt-del { font-size: 9px; padding: 0 3px; line-height: 1.15; }
   .bt-move .bt-del:disabled { opacity: .25; cursor: default; }
@@ -3398,7 +3401,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-101";
+const APP_BUILD = "52-102";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3930,9 +3933,12 @@ async function btUndoImport() {
 }
 function renderBookTimeGridTable(catKey, subKey, sub) {
   const a = `${jsArg(catKey)}, ${jsArg(subKey)}`;
+  const firstFreeCol = sub.columns.filter(c => SPECIAL_COLS.includes(c)).length;   // Diagnostics / Misc Repair stay first
   const headerCells = sub.columns.map((c, ci) => c === "Misc Repair"
     ? `<th class="bt-misc-h" title="Automatic book time for anything it can't identify: minutes per $100 of profit (e.g. 25.55 → $150 profit = 38 min)">Misc Repair<div class="bt-sub">min per $100 profit</div></th>`
-    : `<th>${esc(c)} <button class="bt-del" title="Remove repair type “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'delCol', ${ci})">✕</button></th>`).join("");
+    : SPECIAL_COLS.includes(c) ? `<th>${esc(c)} <button class="bt-del" title="Remove “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'delCol', ${ci})">✕</button></th>`
+    : `<th>${esc(c)}<div class="bt-col-tools">
+        <button class="bt-del" title="Move left" ${ci <= firstFreeCol ? "disabled" : ""} onclick="moveBookTimeCol(${a}, ${ci}, ${ci - 1})">◀</button><button class="bt-del" title="Rename repair type “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'renameCol', ${ci})">✎</button><button class="bt-del" title="Remove repair type “${esc(c)}”" onclick="editBookTimeStructure(${a}, 'delCol', ${ci})">✕</button><button class="bt-del" title="Move right" ${ci === sub.columns.length - 1 ? "disabled" : ""} onclick="moveBookTimeCol(${a}, ${ci}, ${ci + 1})">▶</button></div></th>`).join("");
   const rowKey = `${catKey}|${subKey}|row`, colKey = `${catKey}|${subKey}|col`;
   const ao = !!state.btAddonMode;   // editing add-on minutes (per cell) instead of full repair minutes
   const cell = (rowLabel, ri, c, ci) => {
@@ -3962,6 +3968,15 @@ function renderBookTimeGridTable(catKey, subKey, sub) {
   `;
 }
 // ▲/▼ next to a model: re-order (instant on screen, saved in the background).
+// ◀/▶ under a repair type: re-order the columns (Diagnostics / Misc Repair stay first).
+async function moveBookTimeCol(catKey, subKey, from, to) {
+  const sub = state.bookTimeCategories[catKey].subtypes[subKey];
+  const firstFree = sub.columns.filter(c => SPECIAL_COLS.includes(c)).length;
+  if (to < firstFree || to >= sub.columns.length) return;
+  await mutate("/admin/booktime-structure", { cat: catKey, sub: subKey, op: "moveCol", index: from, to }, () => {
+    const [c] = sub.columns.splice(from, 1); sub.columns.splice(to, 0, c);
+  });
+}
 async function moveBookTimeRow(catKey, subKey, from, to) {
   const sub = state.bookTimeCategories[catKey].subtypes[subKey];
   if (to < 0 || to >= sub.rows.length) return;
@@ -3973,8 +3988,8 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
   const sub = state.bookTimeCategories[catKey].subtypes[subKey];
   const draftKey = `${catKey}|${subKey}|${op === "addRow" ? "row" : "col"}`;
   let name = null;
-  if (op === "renameRow") {
-    const old = sub.rows[index];
+  if (op === "renameRow" || op === "renameCol") {
+    const old = op === "renameRow" ? sub.rows[index] : sub.columns[index];
     name = (prompt(`Rename “${old}” to:`, old) || "").trim();
     if (!name || name === old) return;
   } else if (op === "addRow" || op === "addCol") {
@@ -3985,7 +4000,7 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
     if (!confirm(`Remove “${label}” and all its minutes from ${sub.label}?`)) return;
   }
   const r = await mutate("/admin/booktime-structure", { cat: catKey, sub: subKey, op, name, index });
-  if (r && name && op !== "renameRow") { state.structDrafts[draftKey] = ""; render(); }
+  if (r && name && !op.startsWith("rename")) { state.structDrafts[draftKey] = ""; render(); }
 }
 // Every category's sub-types stacked on one scrolling page.
 function renderBookTimeCategory() {
@@ -4012,7 +4027,7 @@ function renderBookTimeCategory() {
       </div>
       <div class="meter-note" style="margin-bottom:6px;">${state.btAddonMode
         ? "<b>Add-on times:</b> minutes a repair earns when it's done <b>on top of another repair</b>, for each model. Blank = that repair can't be an add-on on that model. Saves when you leave the cell."
-        : `All sub-types on one page &mdash; scroll to see ${esc(moduleNames)}. Minutes; leave a cell blank for N/A. Saves when you leave the cell. ✎ renames a model.`}</div>
+        : `All sub-types on one page &mdash; scroll to see ${esc(moduleNames)}. Minutes; leave a cell blank for N/A. Saves when you leave the cell. ✎ renames a model or repair type; ▲▼ and ◀▶ move them.`}</div>
       ${sections}
     </div>
   `;

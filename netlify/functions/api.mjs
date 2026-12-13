@@ -1359,6 +1359,35 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
       if (list.some(x => x.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" already exists`);
       if (op === "addRow") { g.rows.push(label); g.data[label] = Object.fromEntries(g.columns.map(c => [c, c === "Misc Repair" ? 30 : null])); }
       else { g.columns.push(label); for (const row of g.rows) g.data[row][label] = null; }
+    } else if (op === "moveCol") {
+      // Re-order repair types. Diagnostics / Misc Repair stay first; the rest move among themselves.
+      const from = Number(index), dest = Number(to), firstFree = g.columns.filter(c => SPECIAL_COLS.includes(c)).length;
+      const col = g.columns[from];
+      if (col == null || SPECIAL_COLS.includes(col) || !Number.isInteger(dest)) throw new HttpError(400, "Unknown repair type");
+      const [c] = g.columns.splice(from, 1); g.columns.splice(Math.max(firstFree, Math.min(g.columns.length, dest)), 0, c);
+    } else if (op === "renameCol") {
+      // Rename a repair type: keeps every model's minutes + add-on minutes, and moves tickets/refurbs that use it.
+      const old = g.columns[index];
+      if (old == null) throw new HttpError(400, "Unknown repair type");
+      if (SPECIAL_COLS.includes(old)) throw new HttpError(400, `${old} can't be renamed`);
+      if (!label) throw new HttpError(400, "Name is empty");
+      if (SPECIAL_COLS.some(x => x.toLowerCase() === label.toLowerCase())) throw new HttpError(400, `"${label}" is a reserved name`);
+      if (label !== old && g.columns.some(x => x.toLowerCase() === label.toLowerCase() && x !== old)) throw new HttpError(400, `"${label}" already exists`);
+      if (label !== old) {
+        g.columns[index] = label;
+        for (const r of Object.values(g.data || {})) if (old in r) { r[label] = r[old]; delete r[old]; }
+        for (const r of Object.values(g.addOnData || {})) if (old in r) { r[label] = r[old]; delete r[old]; }
+        const inSheet = (issueType, ts) => { const d = effectiveDevice(issueType, ts); return d.category === cat && d.subtype === sub; };
+        const tix = await tx`select ticket_id, rs_problem_type, device_subtype, repair_type, addons from ticket_state where repair_type = ${old} or addons ? ${old}`;
+        for (const t of tix.filter(t => inSheet(t.rs_problem_type, t))) {
+          const ao = (Array.isArray(t.addons) ? t.addons : []).map(a => (a === old ? label : a));
+          await tx`update ticket_state set repair_type = ${t.repair_type === old ? label : t.repair_type}, addons = ${tx.json(ao)} where ticket_id = ${t.ticket_id}`;
+        }
+        const refs = await tx`select id, issue_type, subtype, repairs from refurbs where repairs ? ${old}`;
+        for (const x of refs.filter(x => inSheet(x.issue_type, { device_subtype: x.subtype }))) {
+          await tx`update refurbs set repairs = ${tx.json((x.repairs || []).map(r => (r === old ? label : r)))} where id = ${x.id}`;
+        }
+      }
     } else if (op === "moveRow") {
       // Re-order models: move the one at `index` to position `to` (the minutes travel with it — they're keyed by name).
       const from = Number(index), dest = Math.max(0, Math.min(g.rows.length - 1, Number(to)));
