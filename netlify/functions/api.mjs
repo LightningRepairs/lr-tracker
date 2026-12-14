@@ -74,7 +74,7 @@ export default async (req, context) => {
         return json({ token: signToken(pid), personId: pid });
       }
       if (req.method === "POST" && route === "/login/password") { const r = await passwordLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
-      if (req.method === "POST" && route === "/login/pin") { const r = await pinLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
+      if (req.method === "POST" && route === "/login/pin") { const r = await pinLogin(b, who); return json(r.public ? { token: signPublicToken(), public: true } : { token: signToken(r.personId), ...r }); }
       if (req.method === "POST" && route === "/login/public") { await publicLogin(b, who); return json({ token: signPublicToken(), public: true }); }
       throw new HttpError(404, "No such sign-in route");
     }

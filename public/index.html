@@ -278,6 +278,10 @@
   .login-fixed { font-size: 15px; padding: 9px 11px; border: 1.5px dashed var(--text-muted); border-radius: 8px; background: var(--grid); color: var(--text-secondary); cursor: not-allowed; user-select: none; overflow-wrap: anywhere; }
   .login-btn { width: 100%; margin-top: 16px; padding: 11px; font-size: 15px; justify-content: center; }
   .login-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+  .login-or { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--text-muted); font-size: 12px; }
+  .login-or::before, .login-or::after { content: ""; flex: 1; border-top: 1px solid var(--grid); }
+  .login-pinrow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; }
+  .login-pinrow input { width: 110px; text-align: center; letter-spacing: 0.3em; font-size: 16px; padding: 7px 8px; border: 1.5px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
   .login-links { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-size: 12.5px; }
   .login-links a { color: var(--text-secondary); }
   .login-lock { background: color-mix(in srgb, var(--critical) 12%, var(--surface)); border: 1.5px solid var(--critical); border-radius: 10px; padding: 10px 12px; font-size: 13px; text-align: left; margin-bottom: 4px; line-height: 1.45; }
@@ -1740,7 +1744,11 @@ async function signedIn(token, personId) {
 }
 async function pinSubmit() {
   const l = L(); l.busy = true; render();
-  try { const r = await api("/login/pin", { personId: l.who, pin: l.pin, deviceToken: deviceToken() }); await signedIn(r.token, r.personId); }
+  try {
+    const r = await api("/login/pin", { personId: l.who, pin: l.pin, deviceToken: deviceToken() });
+    if (r.public) { startPublic(r.token); return; }   // the shared public PIN works on the same pad
+    await signedIn(r.token, r.personId);
+  }
   catch (e) {
     const d = e.data || {};
     if (d.locked) { lockedFor(l.who, d.username); l.err = ""; const p = l.people.find(x => x.id === l.who); if (p) p.locked = true; }
@@ -1773,12 +1781,21 @@ async function firstPinSubmit() {
 // 🌐 Public access: one shared PIN → only the Service Tools, read-only, no RepairShopr.
 async function publicSubmit() {
   const l = L(); l.busy = true; render();
-  try {
-    const r = await api("/login/public", { pin: l.pin });
-    state.token = r.token; store.set("lr_token", r.token); store.set("lr_public", "1");
-    l.pin = ""; enterPublic();
-  } catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
+  try { startPublic((await api("/login/public", { pin: l.pin })).token); }
+  catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
   finally { l.busy = false; render(); }
+}
+// The PIN box on the email/password screen (computers where nobody has signed in yet): the shared public PIN.
+async function pubPinSubmit() {
+  const l = L(); if (l.busy) return;
+  l.busy = true; l.err = ""; render();
+  try { startPublic((await api("/login/public", { pin: l.pubPin })).token); }
+  catch (e) { l.err = e.status === 403 ? "That PIN isn't turned on" : e.message; }
+  finally { l.pubPin = ""; l.busy = false; render(); }
+}
+function startPublic(token) {
+  const l = L(); state.token = token; store.set("lr_token", token); store.set("lr_public", "1");
+  l.pin = ""; l.pubPin = ""; enterPublic();
 }
 function enterPublic() {
   state.publicMode = true; state.me = "__public";
@@ -1824,8 +1841,7 @@ function renderLogin() {
         <select id="login-who" class="setting-select" onchange="loginWho(this.value); this.blur()">${l.people.map(x => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}${x.locked ? " 🔒" : ""}</option>`).join("")}<option value="__else">Someone else…</option></select></div>
       ${loginPad(6, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with email &amp; password</a>
-        <a href="#" onclick="event.preventDefault(); loginMode('public')">Public access (other shops)</a></div>`;
+      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">Sign in with email &amp; password</a></div>`;
   } else if (l.mode === "password") {
     body = `<h1>Lightning Repairs — Sign in</h1>
       ${l.locked ? `<div class="login-lock">🔒 <b>Your PIN is locked</b> after 3 wrong tries. Sign in with your email and password to unlock it.</div>` : ""}
@@ -1835,10 +1851,13 @@ function renderLogin() {
         <label>Password</label><input id="login-pass" data-draft="1" type="password" autocomplete="current-password" value="${esc(l.password)}" oninput="L().password = this.value">
         <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Signing in…" : "Sign in"}</button>
       </form>
+      ${l.locked ? "" : `<div class="login-or"><span>or</span></div>
+      <div class="login-pinrow"><label for="login-pubpin">Have a 6-digit PIN?</label>
+        <input id="login-pubpin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••" value="${esc(l.pubPin || "")}"
+          oninput="L().pubPin = this.value.replace(/[^0-9]/g, '').slice(0, 6); this.value = L().pubPin; if (L().pubPin.length === 6) pubPinSubmit()"></div>`}
       <div class="login-error">${esc(l.err)}</div>
       <div class="login-links">${l.people.length ? `<a href="#" onclick="event.preventDefault(); loginMode('pin')">← Back to PIN</a>` : ""}
-        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a>
-        <a href="#" onclick="event.preventDefault(); loginMode('public')">Public access (other shops)</a></div>
+        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a></div>
       ${l.locked ? `<div class="meter-note" style="margin-top:8px">Forgot your password? Ask Samuel to reset it.</div>` : ""}`;
   } else if (l.mode === "public") {
     body = `<h1>Public access — enter the PIN</h1>
@@ -3368,7 +3387,7 @@ async function savePublicPin(off) {
 function renderAdminPublic() {
   const a = state.pubAccess;
   return `<div class="panel">${backCrumb()}<h2>🌐 Public access</h2>
-    <div class="meter-note">One shared 6-digit PIN for other shops (and friends helping test). On the sign-in screen they pick <b>Public access (other shops)</b>. They get <b>only the Service Tools</b> — Mobile Scanner and Consult Timer — plus the theme setting:</div>
+    <div class="meter-note">One shared 6-digit PIN for other shops (and friends helping test). They type it on the normal sign-in screen — the PIN pad, or the PIN box under email &amp; password. It can't be the same as anyone's personal PIN. They get <b>only the Service Tools</b> — Mobile Scanner and Consult Timer — plus the theme setting:</div>
     <ul class="pub-list">
       <li>Nothing from RepairShopr: no tickets, no notes, no invoices.</li>
       <li>Mobile Scanner uses your current safe, default and bad-keyword lists and your “removed before” list — but can't change any of them, and what they remove isn't saved. At the end they can download a plain PDF report.</li>
@@ -3406,7 +3425,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-103";
+const APP_BUILD = "52-104";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
