@@ -124,11 +124,21 @@ export default async (req, context) => {
         case "/android/cleanup":       return json(await androidCleanup(me, body));
         case "/android/checklist":     return json(await androidChecklist(me, body));
         case "/android/forget-removed": return json(await forgetRemoved(body.pkg, body.platform));   // any staff, from the scanner
-        case "/android/classify":      return json(await classifyApp(body, { admin: !!me.is_admin }));   // anyone adds; only admins remove/move
+        case "/android/classify":      return json(await classifyApp(body, { admin: !!(me.is_admin || me.is_keyholder) }));   // anyone adds; only admins remove/move
         case "/consult/bill":          return json(await billConsult(me, body, { invoiceKey: keyFor(me) }));
         case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
         case "/schedule/pto":          return json(await requestPto(me, body));
         case "/schedule/pto-cancel":   return json(await cancelPto(me, body));
+      }
+      // 🔑 Admins + keyholders: Mobile Scanner list upkeep (remove/move apps, keywords, removed-before list).
+      if (["/admin/android-keywords", "/admin/android-forget", "/admin/android-safe", "/admin/android-classify"].includes(route)) {
+        if (!me.is_admin && !me.is_keyholder) throw new HttpError(403, "Admins and keyholders only");
+        switch (route) {
+          case "/admin/android-keywords":   return json(await editKeywords(body));
+          case "/admin/android-forget":     return json(await forgetRemoved(body.pkg, body.platform));
+          case "/admin/android-safe":       return json(await editSafeApps(body));
+          case "/admin/android-classify":   return json(await classifyApp(body));
+        }
       }
       if (route.startsWith("/admin/")) {
         if (!me.is_admin) throw new HttpError(403, "Admins only");
@@ -151,6 +161,12 @@ export default async (req, context) => {
           case "/admin/cc-auto-test":       try { return json(await sendCardReport({ reason: "test", settings: body && body.settings ? cleanAutoSettings(body.settings) : undefined })); } catch (e) { throw new HttpError(400, e.message); }
           case "/admin/show-money":         return json(await setSetting("show_money", !!body.on));
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
+          case "/admin/open-hours": {
+            const hm = v => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(v || "").trim()); if (!m) throw new HttpError(400, "Use a time like 10:00 or 18:30"); return m[1].padStart(2, "0") + ":" + m[2]; };
+            const start = hm(body.start), end = hm(body.end);
+            if (end <= start) throw new HttpError(400, "Closing time has to be after opening time");
+            return json(await setSetting("open_hours", { start, end }));
+          }
           case "/admin/eligible-statuses":  return json(await setSetting("diagnosis_eligible_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/person":             return json(await upsertPerson(me, body));
@@ -160,15 +176,11 @@ export default async (req, context) => {
           case "/admin/default-key":        return json(await setDefaultKey(body));
           case "/admin/credentials":        return json(await adminCredentials(body));
           case "/admin/public-pin":         return json(await setPublicPin(body));
-          case "/admin/android-keywords":   return json(await editKeywords(body));
-          case "/admin/android-forget":     return json(await forgetRemoved(body.pkg, body.platform));
           case "/admin/consult-search":     return json(await searchProducts(body.q));
           case "/admin/consult-product":    return json(await setConsultProduct(body));
           case "/admin/pto-decide":         return json(await decidePto(me, body));
           case "/admin/schedule-cal":       return json(await setScheduleCal(body));
           case "/admin/gcal-robot":         return json(await saveRobot(body));
-          case "/admin/android-safe":       return json(await editSafeApps(body));
-          case "/admin/android-classify":   return json(await classifyApp(body));
         }
       }
     }
@@ -247,6 +259,8 @@ async function loadSettings(sql) {
     diagnosisEligibleStatuses: s.diagnosis_eligible_statuses || [],
     // Repair total needed to earn diagnosis credit AND repair credit on the same ticket.
     diagMinRepairTotal: Number(s.diag_min_repair_total ?? 119),
+    // Shop open hours (24h "HH:MM") — the "on pace" ticks on My Day and the Team tab run across them.
+    openHours: { start: s.open_hours?.start || "10:00", end: s.open_hours?.end || "18:00" },
     manualTimeNote: s.manual_time_note === true,
     showMoney: s.show_money !== false,
     showTeamBook: s.show_team_book === true, // Team tab "Team book time" bar (off unless turned on)
@@ -582,7 +596,7 @@ async function buildState(me, { force = false } = {}) {
     rsSubdomain: RS_SUBDOMAIN,
     rsError,
     people: peopleRows.map(p => ({
-      id: p.id, name: p.name, initials: p.initials, color: p.color, isAdmin: p.is_admin,
+      id: p.id, name: p.name, initials: p.initials, color: p.color, isAdmin: p.is_admin, isKeyholder: !!p.is_keyholder,
       positions: p.positions || [],
       defaultPosition: (p.positions || []).includes(p.default_position) ? p.default_position : ((p.positions || [])[0] || null),
       rsUserId: p.rs_user_id != null ? Number(p.rs_user_id) : null,
@@ -830,7 +844,7 @@ async function androidChecklist(me, { ticketId, checked, platform }) {
 async function assign(me, { ticketId, personId }) {
   const id = ticketIdOf(ticketId);
   const sql = db();
-  if (!me.is_admin && personId !== me.id) throw new HttpError(403, "You can only assign tickets to yourself");
+  if (!me.is_admin && !me.is_keyholder && personId !== me.id) throw new HttpError(403, "You can only assign tickets to yourself");
   let rsUserId = null;
   if (personId) {
     const [p] = await sql`select * from people where id = ${personId} and active`;
@@ -1558,6 +1572,7 @@ async function upsertPerson(me, b) {
     if (!cur.includes(b.defaultPosition)) throw new HttpError(400, "Pick one of their assigned positions as the default");
     await sql`update people set default_position = ${b.defaultPosition} where id = ${p.id}`;
   }
+  if (b.keyholder !== undefined) await sql`update people set is_keyholder = ${!!b.keyholder} where id = ${p.id}`;
   if (b.rsUserId !== undefined) {
     const v = b.rsUserId === null || b.rsUserId === "" ? null : Number(b.rsUserId);
     if (v != null) await sql`update people set rs_user_id = null where rs_user_id = ${v} and id <> ${p.id}`;

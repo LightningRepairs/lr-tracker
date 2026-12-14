@@ -278,6 +278,12 @@
   .login-fixed { font-size: 15px; padding: 9px 11px; border: 1.5px dashed var(--text-muted); border-radius: 8px; background: var(--grid); color: var(--text-secondary); cursor: not-allowed; user-select: none; overflow-wrap: anywhere; }
   .login-btn { width: 100%; margin-top: 16px; padding: 11px; font-size: 15px; justify-content: center; }
   .login-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+  .acd-head { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+  .acd-head h2 { margin: 0; }
+  .acd-caret { width: 14px; color: var(--text-secondary); }
+  .acd-count { margin-left: auto; min-width: 26px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; font-weight: 700; text-align: center; }
+  .acd-list { margin-top: 10px; }
+  .acd-row { display: grid; grid-template-columns: minmax(220px, 1.4fr) auto minmax(120px, 1fr); gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--grid); }
   .login-or { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; color: var(--text-muted); font-size: 12px; }
   .login-or::before, .login-or::after { content: ""; flex: 1; border-top: 1px solid var(--grid); }
   .login-pinrow { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; }
@@ -1227,7 +1233,11 @@ let GOALS = {
   "Assistant Manager": { book: 2*3600, spent: 2*3600 },
   "Manager":    null,
 };
-const WORKDAY_START = 9, WORKDAY_END = 18; // 9a-6p, for the "on pace" tick
+// Shop open hours (Admin Console → Open hours): the "on pace" ticks (book + actual, My Day + Team) run across them.
+const hmHours = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? Number(m[1]) + Number(m[2]) / 60 : null; };
+const openStart = () => hmHours(state.openHours?.start) ?? 10, openEnd = () => hmHours(state.openHours?.end) ?? 18;
+const hourLabel = s => { const h = hmHours(s); if (h == null) return s; const hh = Math.floor(h), mm = Math.round((h - hh) * 60); return `${((hh + 11) % 12) + 1}${mm ? ":" + String(mm).padStart(2, "0") : ""}${hh < 12 ? "a" : "p"}`; };
+const openLabel = () => `${hourLabel(state.openHours?.start || "10:00")}–${hourLabel(state.openHours?.end || "18:00")}`;
 const POLL_MS = 15000; // server re-pulls RepairShopr once its copy is 20s old
 
 const OUTCOME_LABELS = {
@@ -1412,7 +1422,7 @@ async function refreshNow() {
 }
 function applyServerState(d) {
   RS_SUBDOMAIN = d.rsSubdomain || RS_SUBDOMAIN;
-  PEOPLE = Object.fromEntries(d.people.map(p => [p.id, { ...p, admin: p.isAdmin }]));
+  PEOPLE = Object.fromEntries(d.people.map(p => [p.id, { ...p, admin: p.isAdmin, keyholder: !!p.isKeyholder }]));
   if (state.me !== d.me) { state.me = d.me; loadSortMode(); }
   state.currentUser = PEOPLE[d.me];
   state.attendance = Object.fromEntries(d.attendance.map(a => [a.personId, a.position]));
@@ -1424,6 +1434,7 @@ function applyServerState(d) {
   state.overBookThresholdPct = d.settings.overBookThresholdPct;
   state.diagnosisEligibleStatuses = d.settings.diagnosisEligibleStatuses || [];
   state.diagMinRepairTotal = d.settings.diagMinRepairTotal ?? 119;
+  state.openHours = d.settings.openHours || { start: "10:00", end: "18:00" };
   state.manualTimeNote = !!d.settings.manualTimeNote;
   state.showMoney = d.settings.showMoney !== false;
   state.showTeamBook = d.settings.showTeamBook === true;
@@ -1959,7 +1970,7 @@ function logout(expired) {
   state.token = null;
   store.set("lr_token", null); store.set("lr_public", null);
   if (state.publicMode) { state.publicMode = false; state.me = null; state.ct = null; state.ac = null; state.ic = null; state.acPD = {}; }
-  state.currentUser = null;
+  state.currentUser = null; state.acdOpen = null;
   state.position = null;
   showLogin(expired === true ? "Session expired — sign in again" : "");
 }
@@ -1985,7 +1996,8 @@ function applyRoute() {
   const app = tab === "apps" && parts[1] ? LR_APPS.find(a => a.key === parts[1]) : null;
   state.appOpen = app && appOk(app) ? app.key : null;
   if (state.appOpen) setTimeout(app.open, 0);
-  if ((tab === "admin" || tab === "reports") && !(state.currentUser && state.currentUser.admin)) tab = "day";
+  const keyholderPage = tab === "admin" && parts[1] === "mobile" && state.currentUser?.keyholder;   // 🔑 scanner settings
+  if ((tab === "admin" || tab === "reports") && !(state.currentUser && state.currentUser.admin) && !keyholderPage) tab = "day";
   if (state.publicMode && !["apps", "settings"].includes(tab)) tab = "apps";
   if (tab === "reports") setTimeout(loadReportLive, 0);
   state.tab = tab;
@@ -2220,7 +2232,7 @@ function meterBlock(title, actualSec, goalSec, kind) {
   const pct = Math.min(100, (actualSec/goalSec)*100);
   const d = new Date(nowMs());
   const hours = d.getHours() + d.getMinutes() / 60;
-  const paceFrac = Math.min(1, Math.max(0, (hours - WORKDAY_START) / (WORKDAY_END - WORKDAY_START)));
+  const paceFrac = Math.min(1, Math.max(0, (hours - openStart()) / (openEnd() - openStart())));
   const expectedSec = goalSec * paceFrac;
   const diff = actualSec - expectedSec;
   const ahead = diff >= 0;
@@ -2236,7 +2248,7 @@ function meterBlock(title, actualSec, goalSec, kind) {
         <div class="meter-fill" style="width:${pct}%"></div>
         <div class="meter-pace" style="left:${paceFrac*100}%" title="Expected pace right now"></div>
       </div>
-      <div class="meter-note">Grey tick = where you'd be on pace right now (9a–6p day)</div>
+      <div class="meter-note">Grey tick = where you'd be on pace right now (${openLabel()} day)</div>
     </div>
   `;
 }
@@ -2534,6 +2546,7 @@ function renderDay() {
 
   return `
     ${meters}
+    ${renderAwaitingClientDue()}
     <div class="panel">
       <div class="panel-head"><h2>Your assigned tickets</h2><button class="btn small primary" onclick="addRefurb()" title="Working a refurb? Add it, run the timer, and complete it to get its book time">+ Add refurb</button></div>
       ${tickets.length || refurbs.length ? tableHead("") : ""}
@@ -2546,6 +2559,40 @@ function renderDay() {
       ${doneRows}
     </div>
   `;
+}
+/* ----- ⏳ My Day: your "Awaiting Client" tickets due today or tomorrow (or already overdue), above your queue.
+   Starts open the first time you come in each day, and always before 10:05 AM; after that it remembers if you
+   collapsed it (per person, on this computer). ----- */
+const isAwaitingClient = t => /awaiting\s*client/i.test(t.status || "");
+function awaitingClientDue(userId) {
+  return ticketsFor(userId).filter(t => { const n = daysUntil(t.dueDay); return isAwaitingClient(t) && n != null && n <= 1; })
+    .sort((a, b) => (daysUntil(a.dueDay) - daysUntil(b.dueDay)) || compareQueue(a, b));
+}
+function acdKey() { return "lr.acd." + state.me; }
+function acdIsOpen() {
+  if (state.acdOpen == null) {          // decided once each time the page is opened
+    let rec = {}; try { rec = JSON.parse(localStorage.getItem(acdKey()) || "{}"); } catch (e) {}
+    const now = new Date(nowMs()), early = now.getHours() * 60 + now.getMinutes() < 10 * 60 + 5;
+    state.acdOpen = rec.day !== state.today || early || !rec.collapsed;
+    try { localStorage.setItem(acdKey(), JSON.stringify({ ...rec, day: state.today })); } catch (e) {}
+  }
+  return state.acdOpen;
+}
+function acdToggle() {
+  state.acdOpen = !acdIsOpen();
+  let rec = {}; try { rec = JSON.parse(localStorage.getItem(acdKey()) || "{}"); } catch (e) {}
+  try { localStorage.setItem(acdKey(), JSON.stringify({ ...rec, day: state.today, collapsed: !state.acdOpen })); } catch (e) {}
+  render();
+}
+function renderAwaitingClientDue() {
+  const list = awaitingClientDue(state.me);
+  if (!list.length) return "";
+  const open = acdIsOpen();
+  return `<div class="panel acd-panel ${open ? "open" : ""}">
+    <button type="button" class="acd-head" onclick="acdToggle()" aria-expanded="${open}"><span class="acd-caret">${open ? "▾" : "▸"}</span>
+      <h2>⏳ Awaiting Client — due today / tomorrow</h2><span class="acd-count">${list.length}</span></button>
+    ${open ? `<div class="acd-list">${list.map(t => `<div class="acd-row">${ticketCell(t)}${statusPill(t)}<div class="queue-due">${renderDueCell(t)}</div></div>`).join("")}</div>` : ""}
+  </div>`;
 }
 function tableHead(lastLabel) {
   const done = lastLabel === "Credit";   // completed list: Model + Repair can still be picked there
@@ -2973,11 +3020,11 @@ function teamToday() {
   const isActive = id => id === state.me || !!state.attendance[id] || (state.activeToday[id] || []).length > 0;
   return { active: all.filter(isActive), inactive: all.filter(id => !isActive(id)) };
 }
-// Where the day's pace is right now (0 → 1 across the 9a–6p workday).
+// Where the day's pace is right now (0 → 1 across the shop's open hours).
 function paceFraction() {
   const d = new Date(nowMs());
   const hours = d.getHours() + d.getMinutes() / 60;
-  return Math.min(1, Math.max(0, (hours - WORKDAY_START) / (WORKDAY_END - WORKDAY_START)));
+  return Math.min(1, Math.max(0, (hours - openStart()) / (openEnd() - openStart())));
 }
 // Big team book-time bar: everyone active today with a goal, added together, vs where the team should be by now.
 function renderTeamBook() {
@@ -2991,7 +3038,7 @@ function renderTeamBook() {
   const fmtPct = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0) + "%";
   const ahead = diff >= 0;
   const chip = pace === 0
-    ? `<span class="status-chip">Pace starts at 9a</span>`
+    ? `<span class="status-chip">Pace starts at ${hourLabel(state.openHours?.start || "10:00")}</span>`
     : `<span class="status-chip ${ahead ? "good" : "serious"}">${ahead ? "▲ Ahead" : "▼ Behind"} ${fmtHM(Math.abs(diff))}${showPct ? ` · ${fmtPct(pctOf(diff))}` : ""}</span>`;
   const maxAbs = Math.max(1, ...people.map(x => Math.abs(pctOf(x.diff))));
   const rows = people.slice().sort((a, b) => b.diff - a.diff).map(x => {
@@ -3011,7 +3058,7 @@ function renderTeamBook() {
         <div class="meter-fill" style="width:${Math.min(100, (B / G) * 100)}%"></div>
         <div class="meter-pace" style="left:${pace * 100}%" title="Where the team should be right now (${fmtHM(E)})"></div>
       </div>
-      <div class="meter-note">${people.length} people with a book-time goal today · grey tick = on pace (${fmtHM(E)} by now, 9a–6p day)</div>
+      <div class="meter-note">${people.length} people with a book-time goal today · grey tick = on pace (${fmtHM(E)} by now, ${openLabel()} day)</div>
       <div class="tb-head"><span>Pushing it ahead ▲ / dragging it down ▼</span><span class="meter-note">% = share of the team's pace</span></div>
       <div class="tb-list">${rows}</div>
     </div>`;
@@ -3296,10 +3343,11 @@ function renderQueueGroup(groupKey, label, color, tickets) {
     </div>
   `;
 }
+// 🔑 Keyholders get a few admin powers (assign to anyone; Mobile Scanner list upkeep) — nothing else.
+const isKeyholderOrAdmin = () => !!(state.currentUser && (state.currentUser.admin || state.currentUser.keyholder));
 function renderQueueRow(t) {
   const isMine = t.assignedTo === state.me;
-  const isAdmin = !!state.currentUser.admin;
-  const assignControl = isAdmin
+  const assignControl = isKeyholderOrAdmin()
     ? `
       <label class="assign-select-wrap">
         <span class="assign-select-label">Assign to:</span>
@@ -3346,6 +3394,7 @@ const ADMIN_MENU = [
   { key: "apps",     icon: "📱", label: "App settings",           desc: "Settings for each LR App — Calendar, CC Report, Consult Timer, Mobile Scanner" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
+  { key: "hours",    icon: "🕙", label: "Open hours",             desc: "When the shop is open — the \"on pace\" ticks run across these hours" },
   { key: "public",   icon: "🌐", label: "Public access",          desc: "A shared PIN so other shops can use the Service Tools (no RepairShopr, read-only lists)" },
   { key: "rs",       icon: "🔌", label: "RepairShopr connection", desc: "Check the API link, statuses & Issue Types" },
 ];
@@ -3358,6 +3407,7 @@ function renderAdmin() {
   if (state.adminSection === "mobile") return renderAdminSafe();
   if (state.adminSection === "consult") return renderAdminConsult();
   if (state.adminSection === "goals") return renderAdminGoals();
+  if (state.adminSection === "hours") return renderAdminHours();
   if (state.adminSection === "auto") return renderAdminAuto();
   if (state.adminSection === "rs") return renderAdminRs();
   if (state.adminSection === "reports") return renderAdminReports();
@@ -3430,8 +3480,9 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-105";
+const APP_BUILD = "52-107";
 function backCrumb() {
+  if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
 }
@@ -3447,9 +3498,10 @@ function renderAdminUsers() {
         ? `<div class="person-cell"><input id="rename-${esc(p.id)}" data-draft="1" class="admin-input" style="width:170px" value="${esc(state.renameDraft)}" oninput="state.renameDraft = this.value"
              onkeydown="if (event.key === 'Enter') saveRename(${jsArg(p.id)}); else if (event.key === 'Escape') { state.renameOpen = null; render(); }">
            <button class="btn small primary" onclick="saveRename(${jsArg(p.id)})">Save</button><button class="btn ghost small" onclick="state.renameOpen = null; render()">Cancel</button></div>`
-        : `<div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${p.admin ? ' <span class="pin-state">(admin)</span>' : ""}
+        : `<div class="person-cell"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${p.admin ? ' <span class="pin-state">(admin)</span>' : ""}${p.keyholder && !p.admin ? ' <span class="pin-state">🔑</span>' : ""}
            <button class="icon-btn rename-btn" onclick="openRename(${jsArg(p.id)})" title="Change their name (keeps all their history)">✎</button>
            <label class="color-pick" title="Their color — avatar and Calendar entries"><input type="color" value="${esc(hexColor(p.color))}" onchange="setPersonColor(${jsArg(p.id)}, this.value)"><span style="background:${esc(p.color)}"></span></label></div>`}</td>
+      <td style="text-align:center">${p.admin ? `<span class="meter-note" title="Admins can already do everything">—</span>` : `<input type="checkbox" ${p.keyholder ? "checked" : ""} onchange="setKeyholder(${jsArg(p.id)}, this.checked)" title="Keyholder: assign tickets to anyone, and keep up the Mobile Scanner lists">`}</td>
       <td>${POSITIONS.map(pos => `
         <label class="role-check">
           <input type="checkbox" ${p.positions.includes(pos) ? "checked":""} onchange="toggleRole(${jsArg(p.id)}, ${jsArg(pos)})">
@@ -3476,7 +3528,7 @@ function renderAdminUsers() {
       <h2>Users</h2>
       <div class="meter-note" style="margin-bottom:10px;">The RepairShopr link is how the app knows which RS tickets are whose. People are auto-linked when their name matches an RS user exactly.</div>
       <table>
-        <thead><tr><th>Person</th><th>Assigned positions</th><th title="Used on the Team tab when they haven't logged in and picked a role today">Default role</th><th>RepairShopr user</th><th>Sign-in</th><th>Their RepairShopr API key</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th title="Keyholders can assign tickets to anyone, and take apps off / move them between the Mobile Scanner lists, edit bad keywords and the removed-before list">🔑 Keyholder</th><th>Assigned positions</th><th title="Used on the Team tab when they haven't logged in and picked a role today">Default role</th><th>RepairShopr user</th><th>Sign-in</th><th>Their RepairShopr API key</th><th></th></tr></thead>
         <tbody>${peopleRows}</tbody>
       </table>
       <div style="margin-top:14px; display:flex; gap:8px; align-items:center;">
@@ -3652,6 +3704,7 @@ function saveRename(personId) {
   state.renameOpen = null;
   mutate("/admin/person", { id: personId, name }, () => { PEOPLE[personId].name = name; });
 }
+function setKeyholder(personId, on) { mutate("/admin/person", { id: personId, keyholder: !!on }, () => { PEOPLE[personId].keyholder = !!on; }); }
 function setActive(personId, active) { mutate("/admin/person", { id: personId, active }); }
 async function deletePerson(personId) {
   const p = PEOPLE[personId];
@@ -3741,6 +3794,25 @@ function renderAdminGoals() {
         <tbody>${rows}</tbody>
       </table>
     </div>`;
+}
+function renderAdminHours() {
+  const h = state.openHours || { start: "10:00", end: "18:00" };
+  return `${backCrumb()}
+    <div class="panel">
+      <h2>🕙 Open hours</h2>
+      <div class="meter-note" style="margin-bottom:10px">The grey "on pace" tick on the book and actual time bars (My Day and the Team tab) moves from 0 at opening to the full goal at closing.</div>
+      <div class="safe-add">
+        <label class="role-check">Open <input id="open-start" type="time" class="admin-input" style="width:130px" value="${esc(h.start)}" onchange="setOpenHours()"></label>
+        <label class="role-check">Close <input id="open-end" type="time" class="admin-input" style="width:130px" value="${esc(h.end)}" onchange="setOpenHours()"></label>
+        <span class="meter-note">Now: ${esc(openLabel())}</span>
+      </div>
+    </div>`;
+}
+function setOpenHours() {
+  const start = document.getElementById("open-start").value, end = document.getElementById("open-end").value;
+  if (!start || !end) return;
+  if (end <= start) { showToast("Closing time has to be after opening time", "error"); render(); return; }
+  mutate("/admin/open-hours", { start, end }, () => { state.openHours = { start, end }; });
 }
 function setDiagMinTotal(val) {
   const v = Math.max(0, Math.round(Number(String(val).replace(/[^0-9.]/g, "")) || 0));
@@ -4867,7 +4939,8 @@ function mcButtons(P) {
   const extra = P === "android"
     ? (usb && !aBusy && (acLastSerial() || a.phase === "error") ? `<button class="btn" onclick="state.mcPlat = 'android'; acConnect(false)" title="Connect to the same Android phone again — no picking">🔄 Reconnect</button>` : "")
     : (iBusy ? `<button class="btn" onclick="icDisconnect()">Cancel</button>` : "");
-  return `${and}${iph}${extra}`;
+  const settings = isKeyholderOrAdmin() && !state.publicMode ? `<a class="btn ghost" href="#admin/mobile" title="Bad keywords, safe / default apps lists, apps removed before">⚙ Settings</a>` : "";
+  return `${and}${iph}${extra}${settings}`;
 }
 function mcIdleNote() {
   return `<div class="meter-note mc-idle">
@@ -5307,7 +5380,7 @@ function acSafePopup() {
   if (!list) return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal ac-modal">Loading…</div></div>`;
   return `<div class="sc-scrim" onclick="if (event.target === this) { state.acSafeModal = null; render(); }"><div class="sc-modal" role="dialog" style="width:min(560px,100%)">
     <h3>Safe apps list <span class="meter-note">(${list.length})</span></h3>
-    <div class="ac-q">${ios ? "Well-known apps from big companies — never ticked automatically." : "Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file."} Unticking “Show safe apps” hides them.${state.currentUser.admin ? ` Edit it in Admin Console → App settings → Mobile Scanner.` : ""}</div>
+    <div class="ac-q">${ios ? "Well-known apps from big companies — never ticked automatically." : "Well-known apps from big companies. They only count as safe when they came from an app store or with the phone — never a copy installed from a file."} Unticking “Show safe apps” hides them.${isKeyholderOrAdmin() ? ` Edit it with ⚙ Settings next to the Connect buttons.` : ""}</div>
     <input id="ac-safe-q" data-draft="1" class="admin-input" style="width:100%" type="search" placeholder="Search apps…" value="${esc(m.q)}" oninput="state.acSafeModal.q = this.value; render()">
     <div class="ac-safescroll" data-keep-scroll="ac-safelist">${acSafeGroupsHtml(list, m.q, false)}</div>
     <div class="sc-mfoot"><button class="btn" onclick="state.acSafeModal = null; render()">Close</button></div></div></div>`;
@@ -5466,7 +5539,7 @@ for (const ev of ["wheel", "touchmove", "resize"]) window.addEventListener(ev, (
 function acMenuHtml() {
   const m = state.acMenu; if (!m) return "";
   const a = acState(), x = a.apps.find(y => y.pkg === m.pkg); if (!x) return "";
-  const admin = !!state.currentUser?.admin;
+  const admin = isKeyholderOrAdmin();
   // Anyone can add an app that's on neither list; taking one off (or moving it to the other list) is admins only.
   const free = !x.onSafe && !x.onDefault;
   const item = (label, list, on, hint) => `<button class="ac-menu-item" ${on && (admin || (free && list !== "none")) ? `onclick="acClassify(${jsArg(x.pkg)}, '${list}')"` : "disabled"} ${hint ? `title="${esc(hint)}"` : ""}>${label}</button>`;
@@ -5482,7 +5555,7 @@ function acMenuHtml() {
     ${x.onSafe && !x.onDefault ? item("✓ On the safe app list", "safe", false) : item(x.onDefault ? "Re-assign to safe app list" : "Add to safe app list", "safe", true)}
     ${x.onDefault ? item("✓ On the default app list", "default", false) : item(x.onSafe ? "Re-assign to default app list" : "Add to default app list", "default", true)}
     ${x.onSafe || x.onDefault ? item(`Remove from the ${x.onDefault ? "default" : "safe"} app list`, "none", true) : ""}
-    ${admin || free ? "" : `<div class="ac-menu-note">Only admins can move or remove apps on the lists.</div>`}
+    ${admin || free ? "" : `<div class="ac-menu-note">Only admins and keyholders can move or remove apps on the lists.</div>`}
   </div>`;
 }
 async function acClassify(pkg, list) {
