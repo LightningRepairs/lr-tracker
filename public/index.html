@@ -706,7 +706,7 @@
   .ws-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface-2); cursor: pointer; } .ws-head b { flex: 1; }
   .ws-bar { width: 90px; height: 6px; background: var(--grid); border-radius: 9px; overflow: hidden; } .ws-bar i { display: block; height: 100%; background: #1f9d55; }
   .ws-pill { display: inline-block; border-radius: 5px; padding: 0 7px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-  .ws-pill.ok { background: #e3f5ea; color: #1f9d55; } .ws-pill.warn { background: #fff4d6; color: #a87400; } .ws-pill.auto { background: #efe7fb; color: #6a3fc0; }
+  .ws-pill.ok { background: #e3f5ea; color: #1f9d55; } .ws-pill.warn { background: #fff4d6; color: #a87400; } .ws-pill.auto { background: var(--surface-2); color: var(--text-muted); font-weight: 500; }
   .ws-section { padding: 8px 12px 2px; font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--grid); }
   .ws-field { display: grid; grid-template-columns: 190px 1fr 150px; gap: 10px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--grid); }
   .ws-name { font-weight: 600; font-size: 13px; } .ws-who { font-size: 11px; color: var(--text-muted); }
@@ -715,7 +715,6 @@
   .ws-opt.on { background: var(--brand-navy); color: #fff; border-color: var(--brand-navy); } .ws-opt.on.auto { background: #6a3fc0; border-color: #6a3fc0; }
   .ws-select { width: 100%; max-width: 420px; font: inherit; font-size: 13px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-muted); }
   .ws-select.on { color: var(--text-primary); border-color: var(--brand-navy); font-weight: 600; }
-  .ws-select.auto { border-color: #6a3fc0; background: #f6f1fd; color: #3b2475; }
   .ws-odd { font-size: 12px; color: #a87400; } .ws-textin { width: 100%; font: inherit; font-size: 13px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
   .ws-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
   .ws-add { display: flex; gap: 8px; margin-top: 10px; } .ws-add select { font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
@@ -2947,7 +2946,7 @@ async function wsSave(items, msg) {
   // Optimistic: show it right away.
   for (const it of items) { const w = s.data.worksheets.find(x => x.id === it.wsId); if (!w) continue;
     for (const [slug, v] of Object.entries(it.answers)) { const f = w.fields.find(x => x.slug === slug); if (f) { f.value = v || null; f.auto = it.auto.includes(slug); f.filledBy = v ? (state.currentUser?.name || "") : null; } }
-    if (it.complete != null) w.complete = it.complete; }
+    w.complete = w.fields.filter(f => f.type !== "section").every(f => String(f.value ?? "").trim() !== ""); }
   s.busy = true; render();
   try {
     const r = await api("/worksheets/save", { ticketId: s.ticketId, items });
@@ -2970,7 +2969,6 @@ function wsText(wsId, slug, el) {
   if (!f || String(f.value || "") === el.value) return;
   wsSave([{ wsId, answers: { [slug]: el.value }, auto: [] }]);
 }
-function wsComplete(wsId, on) { wsSave([{ wsId, answers: {}, auto: [], complete: on }], on ? "Marked complete" : "Marked not complete"); }
 async function wsAdd() {
   const s = wsS(); if (!s.addTpl) return;
   s.busy = true; render();
@@ -3016,7 +3014,7 @@ function renderWorksheetModal() {
                  </select>`}</div>
              <div class="ws-who">${f.value ? `${f.auto ? '<span class="ws-pill auto">⚡ auto</span> ' : ""}${esc(f.filledBy || "")}` : ""}</div></div>`).join("")}
           <div class="ws-foot">
-            <label><input type="checkbox" ${w.complete ? "checked" : ""} ${s.busy ? "disabled" : ""} onchange="wsComplete(${w.id}, this.checked)"> Mark complete</label>
+            <span class="meter-note">${w.complete ? "Complete — every field is answered." : `Completes itself once every field is answered (${answerable.length - done} left).`}</span>
             ${canRemove ? `<button class="btn ghost small" onclick="wsRemove(${w.id})">Remove worksheet</button>` : ""}
           </div></div>` : ""}
       </div>`;
@@ -3024,7 +3022,8 @@ function renderWorksheetModal() {
     + `<div class="ws-add"><select onchange="wsS().addTpl = this.value"><option value="">+ Add a worksheet…</option>${tpls.map(([id, t]) => `<option value="${esc(id)}" ${s.addTpl === id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
         <button class="btn small" onclick="wsAdd()" ${s.busy ? "disabled" : ""}>Add</button></div>`;
   }
-  return `<div class="sc-scrim" onclick="if (event.target === this) closeWorksheets()"><div class="sc-modal ws-modal" role="dialog" aria-modal="true">${head}${body}</div></div>`;
+  // data-keep-scroll: the popup scrolls inside its backdrop — keep that spot when a save re-draws the page.
+  return `<div class="sc-scrim" data-keep-scroll="ws-popup" onclick="if (event.target === this) closeWorksheets()"><div class="sc-modal ws-modal" role="dialog" aria-modal="true">${head}${body}</div></div>`;
 }
 function ticketCell(t, noBadges) {
   const ws = t.id > 0 && !state.publicMode ? `<button type="button" class="ws-btn" title="Worksheets" onclick="openWorksheets(${t.id}, event)">📋</button>` : "";
@@ -3286,6 +3285,11 @@ async function answerDiag(ticketId, complete, bigRepair, preDiagnosed = false) {
 function fmtTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; }
 // A resolved ticket: worth its repair type's minutes, split by credit shares. Set Model/Repair type
 // here if they weren't picked before it was resolved.
+async function revokeCredit(ticketId, kind, personId, undo) {
+  const t = findTicket(ticketId);
+  const r = await mutate("/admin/revoke", { ticketId, kind, personId, undo: !!undo });
+  if (r) showToast(`${undo ? "Restored" : "Revoked"}: #${t?.num ?? ""} ${kind === "diagnosis" ? "diagnosis credit" : "book time"}`, "success");
+}
 function renderCompletedRow(t, viewerId) {
   const c = t.completion && (!viewerId || t.completion.shares.some(sh => sh.personId === viewerId)) ? t.completion : null;
   const diag = viewerId ? myDiagToday(t, viewerId) : null;
@@ -3293,7 +3297,8 @@ function renderCompletedRow(t, viewerId) {
   const pct = c ? (viewerId ? myShare(t, viewerId) : 100) : 0;
   const credited = c ? Math.round((c.bookMinutes || 0) * pct / 100) : 0;
   const parts = [];
-  if (c) parts.push({ cls: c.bookMinutes ? "" : "missing", text: c.bookMinutes ? `${diag ? "🔧 " : ""}${pct < 100 ? credited + "m" : fmtHM(c.bookMinutes * 60)}` : "⚠ 0m",
+  if (c && c.revoked) parts.push({ cls: "missing", text: "🚫 0m", tip: "Book time revoked by an admin — this ticket counts 0m for everyone" });
+  else if (c) parts.push({ cls: c.bookMinutes ? "" : "missing", text: c.bookMinutes ? `${diag ? "🔧 " : ""}${pct < 100 ? credited + "m" : fmtHM(c.bookMinutes * 60)}` : "⚠ 0m",
     tip: c.bookMinutes ? `${t.isRefurb ? "Refurb (locked in when completed)" : t.repairType ? "Repair: " + t.repairType : "⚡ Auto: " + autoBookText(t.autoBook)} = ${c.bookMinutes}m${pct < 100 ? ` · your share ${pct}% = ${credited}m` : ""}`
       : t.autoBook ? `⚡ Auto: ${autoBookText(t.autoBook)} — pick the model & repair type to override` : "Pick the model & repair type — this ticket earns 0m until you do (or it's set automatically once it's invoiced)" });
   if (diag) parts.push({ cls: "", text: `🩺 ${diag.creditedMinutes || 0}m`, tip: `Diagnosis credit: ${diag.creditedMinutes || 0}m${diag.creditedMinutes ? "" : " (repair under $" + state.diagMinRepairTotal + ")"}` });
@@ -3313,7 +3318,9 @@ function renderCompletedRow(t, viewerId) {
       ${t.isRefurb ? renderRefurbDevice(t) : renderDevicePicker(t)}
       ${book}
       ${viewerId ? renderActualCell(t) : "<div></div>"}
-      <div class="ticket-actions">${t.isRefurb && viewerId && (t.refurbOwner === state.me || state.currentUser.admin) ? `<button class="btn ghost small" onclick="reopenRefurb(${t.id})" title="Un-complete it so it can be changed (takes the credit back off)">Undo</button>` : ""}</div>
+      <div class="ticket-actions">${t.isRefurb && viewerId && (t.refurbOwner === state.me || state.currentUser.admin) ? `<button class="btn ghost small" onclick="reopenRefurb(${t.id})" title="Un-complete it so it can be changed (takes the credit back off)">Undo</button>` : ""}${c && !viewerId && state.currentUser?.admin
+        ? (c.revoked ? `<button class="icon-btn" onclick="revokeCredit(${t.id}, 'repair', null, true)" title="Restore — give this ticket its book time back">↺</button>`
+                     : `<button class="icon-btn" onclick="revokeCredit(${t.id}, 'repair')" title="Revoke — this ticket counts 0m book time for everyone (you can restore it)">🚫</button>`) : ""}</div>
       <div class="tcell-outcome">${outcome}</div>
     </div>
     ${c && state.creditEditOpen === t.id ? renderCreditEditor(t) : ""}
@@ -3924,13 +3931,16 @@ function renderStatDetail(pid, kind) {
       shared(id) && `🤝 ${shared(id)}% credit`].filter(Boolean);
     const name = info.isRefurb ? `🔧 ${esc(info.subject)}` : `<b>#${esc(info.num ?? id)}</b> · ${info.customer ? `${esc(info.customer)} · ` : ""}${esc(info.subject)}`;
     const link = info.isRefurb ? `<span class="stat-ticket">${name}</span>` : `<a class="stat-ticket" href="${esc(rsTicketUrl(id))}" target="_blank" rel="noopener">${name} <span class="rs-link-icon">↗</span></a>`;
-    return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}</span></div>`;
+    const dw = kind === "diagnosed" && state.currentUser?.admin ? (state.tickets.find(x => x.id === id)?.workLog || []).find(w => w.personId === pid && w.outcome === "diagnosis_completed" && w.date === state.today) : null;
+    const rv = dw ? (dw.revoked ? `<span class="stat-tag">🚫 revoked</span><button class="btn ghost small" onclick="revokeCredit(${id}, 'diagnosis', ${jsArg(pid)}, true)">↺ Restore</button>`
+                                : `<span class="stat-tag">🩺 ${dw.creditedMinutes || 0}m</span><button class="btn ghost small" onclick="revokeCredit(${id}, 'diagnosis', ${jsArg(pid)})" title="Admin: take this diagnosis credit away (you can restore it)">🚫 Revoke</button>`) : "";
+    return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}${rv}</span></div>`;
   });
   // Admins: resolved tickets open as full rows — fix the Model / Repair type, and split the credit, for anyone.
   const editable = kind === "resolved" && state.currentUser?.admin
     ? ids.map(id => state.tickets.find(x => x.id === id)).filter(t => t && t.completion) : [];
   const editRows = editable.length ? `<div class="stat-edit done-body">
-      <div class="meter-note" style="margin:6px 0">Admin: change the Model / Repair type, or click the credit chip to split it. Today only.</div>
+      <div class="meter-note" style="margin:6px 0">Admin: change the Model / Repair type, click the credit chip to split it, or 🚫 to revoke its book time (↺ gives it back). Today only.</div>
       ${tableHead("Credit").replace('<div class="h-actual"><span>⏱ Actual</span></div>', '<div></div>')}
       ${editable.map(t => renderCompletedRow(t, null)).join("")}</div>` : "";
   const rest = editable.length ? ids.filter(id => !editable.some(t => t.id === id)) : null;
@@ -4110,7 +4120,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-119";
+const APP_BUILD = "52-120";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;

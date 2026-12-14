@@ -178,6 +178,7 @@ export default async (req, context) => {
           case "/admin/show-money":         return json(await setSetting("show_money", !!body.on));
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
+          case "/admin/revoke":             return json(await revokeCredit(me, body));
           case "/admin/booktime-rules":     return json(await saveBtRules(body));
           case "/admin/worksheet-rules":    return json({ ok: true, rules: await saveWorksheetRules(body.rules) });
           case "/admin/booktime-reread":    return json(await btReread(body));
@@ -380,15 +381,16 @@ async function buildState(me, { force = false } = {}) {
     const id = Number(c.ticket_id);
     const ts = stateById.get(id);
     let mins = c.book_minutes || 0;   // refurbs (id < 0): frozen when completed
-    if (id > 0) {
+    if (c.revoked) mins = 0;          // 🚫 an admin took this ticket's book time away
+    else if (id > 0) {
       const dev = effectiveDevice(issueTypeById.get(id) ?? ts?.rs_problem_type, ts);
       mins = dev.repairType ? ticketBookMinutes(settings.bookTimes, dev, dev.repairType, ts?.addons || []) : (autoBy.get(id)?.minutes ?? 0);
-      if (c.book_minutes !== mins) await sql`update completions set book_minutes = ${mins} where ticket_id = ${id} and work_date = ${t0}`;
     }
+    if (id > 0 || c.revoked) { if (c.book_minutes !== mins) await sql`update completions set book_minutes = ${mins} where ticket_id = ${id} and work_date = ${t0}`; }
     completionBy.set(id, {
       resolvedAt: ms(c.resolved_at), assignedPerson: c.assigned_person || null, primaryPerson: c.primary_person || null,
       assignedRsUser: c.assigned_rs_user != null ? Number(c.assigned_rs_user) : null,
-      bookMinutes: mins, shares: c.shares || [],
+      bookMinutes: mins, shares: c.shares || [], revoked: !!c.revoked,
     });
   }
   // 📌 Needs your input: resolved today with no invoice (unless someone said none is needed).
@@ -434,7 +436,7 @@ async function buildState(me, { force = false } = {}) {
       diagnosisLocked: !!s.diagnosis_locked, preDiagnosed: !!s.pre_diagnosed,
       repairClaimedBy: s.repair_claimed_by || null, repairClaimedAt: dstr(s.repair_claimed_at),
       repairLocked: !!s.repair_locked,
-      workLog: (workBy.get(t.id) || []).map(w => ({ personId: w.person_id, date: dstr(w.work_date), outcome: w.outcome, creditedMinutes: w.credited_minutes, loggedAt: ms(w.logged_at) })),
+      workLog: (workBy.get(t.id) || []).map(w => ({ personId: w.person_id, date: dstr(w.work_date), outcome: w.outcome, creditedMinutes: w.credited_minutes, loggedAt: ms(w.logged_at), revoked: w.revoked_minutes != null })),
       assignmentLog: (assignBy.get(t.id) || []).map(a => ({ personId: a.person_id, date: dstr(a.work_date) })),
       notes: (notesBy.get(t.id) || []).map(n => ({ author: n.person_id, date: t0, at: ms(n.created_at) })),
       queuedToday: (queueBy.get(t.id) || []).map(q => q.person_id), // people who had it in their queue today
@@ -893,6 +895,35 @@ async function assign(me, { ticketId, personId }) {
 
 // Changes the Issue Type on the RepairShopr ticket itself (only RS's own types allowed), and resets
 // the model/repair picks since they belonged to the old type.
+/* ---------------- 🚫 admin: take a ticket's book time away (today) — and give it back ---------------- */
+// kind "repair": the whole completed ticket counts 0m for everyone sharing it.  kind "diagnosis": one person's diagnosis credit.
+async function revokeCredit(me, { ticketId, kind, personId, undo }) {
+  const id = Number(ticketId);
+  if (!Number.isInteger(id) || id === 0) throw new HttpError(400, "Bad ticket id");
+  const t0 = today(), sql = db();
+  if (kind === "repair") {
+    const [c] = await sql`select * from completions where ticket_id = ${id} and work_date = ${t0}`;
+    if (!c) throw new HttpError(404, "That ticket isn't completed today");
+    if (undo) {
+      // Refurbs keep their minutes on the refurb; tickets get recalculated on the next page load.
+      const [r] = id < 0 ? await sql`select book_minutes from refurbs where id = ${-id}` : [null];
+      await sql`update completions set revoked = false, revoked_by = null${id < 0 ? sql`, book_minutes = ${r?.book_minutes || 0}` : sql``} where ticket_id = ${id} and work_date = ${t0}`;
+    } else {
+      await sql`update completions set revoked = true, revoked_by = ${me.id}, book_minutes = 0 where ticket_id = ${id} and work_date = ${t0}`;
+    }
+    return { ok: true };
+  }
+  if (kind === "diagnosis") {
+    const pid = String(personId || "");
+    const [w] = await sql`select * from work_log where ticket_id = ${id} and person_id = ${pid} and work_date = ${t0} and outcome = 'diagnosis_completed'`;
+    if (!w) throw new HttpError(404, "No diagnosis credit for that person on that ticket today");
+    if (undo) { if (w.revoked_minutes != null) await sql`update work_log set credited_minutes = ${w.revoked_minutes}, revoked_minutes = null where id = ${w.id}`; }
+    else if (w.revoked_minutes == null) await sql`update work_log set revoked_minutes = ${w.credited_minutes || 0}, credited_minutes = 0 where id = ${w.id}`;
+    return { ok: true };
+  }
+  throw new HttpError(400, "Unknown kind");
+}
+
 /* ---------------- ticket status (My Day: your queue + Awaiting Client) ---------------- */
 const AWAITING_CLIENT = /(awaiting|waiting\s+on)\s*(client|customer)/i;
 /** Statuses to offer: RepairShopr's own list when its API gives it, else every status seen + the configured ones. */
