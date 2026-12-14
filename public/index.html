@@ -1258,6 +1258,22 @@ function hoursOn(day) {
 }
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const ORD = { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", "-1": "last" };
+// Where a special day falls in the year, for sorting: Jan 2 first … Jan 1 last. "4th Thursday of November" counts
+// as wherever it lands this year; a one-time date as its own month/day.
+function nthDate(year, m, wd, n) {
+  if (n === -1) { const last = new Date(Date.UTC(year, m, 0)); return new Date(Date.UTC(year, m - 1, last.getUTCDate() - ((last.getUTCDay() - wd + 7) % 7))); }
+  const first = new Date(Date.UTC(year, m - 1, 1));
+  return new Date(Date.UTC(year, m - 1, 1 + ((wd - first.getUTCDay() + 7) % 7) + (n - 1) * 7));
+}
+function specialPos(k) {
+  const year = Number((state.today || "2026").slice(0, 4));
+  let m, d;
+  if (/^\d{4}-/.test(k)) { m = +k.slice(5, 7); d = +k.slice(8); }
+  else if (/^\d{2}-\d{2}$/.test(k)) { m = +k.slice(0, 2); d = +k.slice(3); }
+  else { const [, mm, wd, n] = k.split(":").map(Number); const x = nthDate(year, mm, wd, n); m = x.getUTCMonth() + 1; d = x.getUTCDate(); }
+  const pos = m * 40 + d;                      // month/day order
+  return pos < 1 * 40 + 2 ? pos + 13 * 40 : pos; // Jan 1 goes after Dec 31
+}
 function specialLabel(k) {
   if (/^\d{4}-/.test(k)) return `${shortDay(k)}/${k.slice(2, 4)} <span class="meter-note">only this year</span>`;
   if (/^\d{2}-\d{2}$/.test(k)) return `Every ${MONTHS[+k.slice(0, 2) - 1].slice(0, 3)} ${+k.slice(3)}`;
@@ -3511,7 +3527,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-111";
+const APP_BUILD = "52-112";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3854,8 +3870,7 @@ function readHoursRow(id) {
 function renderAdminHours() {
   const h = hoursCopy();
   const order = [1, 2, 3, 4, 5, 6, 0];   // Monday first
-  const kind = k => (/^\d{4}-/.test(k) ? 2 : 1);   // yearly ones first, then this-year-only dates
-  const special = Object.keys(h.special).sort((a, b) => kind(a) - kind(b) || a.localeCompare(b));
+  const special = Object.keys(h.special).sort((a, b) => specialPos(a) - specialPos(b) || a.localeCompare(b));
   const sd = state.ohSpecialDraft || {};
   const repeatOpts = sd.date ? (() => {
     const [k1, k2] = nthKeys(sd.date), mmdd = sd.date.slice(5);
