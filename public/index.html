@@ -675,6 +675,10 @@
   .bt-io-label { font-size: 12.5px; font-weight: 700; color: var(--text-secondary); margin-right: 4px; }
   .bt-io label.btn { cursor: pointer; }
   .bt-io label.btn.disabled { opacity: .5; pointer-events: none; }
+  .oh-table td { padding: 5px 10px 5px 0; vertical-align: middle; }
+  .oh-table td:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+  .oh-time { width: 124px; }
+  .oh-table tr.oh-today td:first-child b::after { content: " (today)"; font-weight: 400; color: var(--text-muted); font-size: 12px; }
   .bt-addsub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
   .booktime-stacked-heading .bt-del { font-size: 12px; }
   .bt-col-tools { display: flex; justify-content: center; gap: 1px; margin-top: 3px; white-space: nowrap; }
@@ -1233,11 +1237,18 @@ let GOALS = {
   "Assistant Manager": { book: 2*3600, spent: 2*3600 },
   "Manager":    null,
 };
-// Shop open hours (Admin Console → Open hours): the "on pace" ticks (book + actual, My Day + Team) run across them.
+// Shop open hours (Admin Console → Open hours): a range (or closed) per weekday, plus special dates. Today's
+// hours drive the "on pace" ticks (book + actual, My Day + Team).
 const hmHours = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? Number(m[1]) + Number(m[2]) / 60 : null; };
-const openStart = () => hmHours(state.openHours?.start) ?? 10, openEnd = () => hmHours(state.openHours?.end) ?? 18;
+function hoursOn(day) {
+  const oh = state.openHours || {};
+  const wd = new Date((day || state.today) + "T12:00:00Z").getUTCDay();
+  return (oh.special || {})[day || state.today] || (oh.week || {})[wd] || (wd === 0 ? { closed: true } : { start: "10:00", end: "18:00" });
+}
+const todayHours = () => hoursOn(state.today);
+const openStart = () => hmHours(todayHours().start) ?? 10, openEnd = () => hmHours(todayHours().end) ?? 18;
 const hourLabel = s => { const h = hmHours(s); if (h == null) return s; const hh = Math.floor(h), mm = Math.round((h - hh) * 60); return `${((hh + 11) % 12) + 1}${mm ? ":" + String(mm).padStart(2, "0") : ""}${hh < 12 ? "a" : "p"}`; };
-const openLabel = () => `${hourLabel(state.openHours?.start || "10:00")}–${hourLabel(state.openHours?.end || "18:00")}`;
+const openLabel = () => (todayHours().closed ? "closed today" : `${hourLabel(todayHours().start)}–${hourLabel(todayHours().end)} day`);
 const POLL_MS = 15000; // server re-pulls RepairShopr once its copy is 20s old
 
 const OUTCOME_LABELS = {
@@ -1434,7 +1445,7 @@ function applyServerState(d) {
   state.overBookThresholdPct = d.settings.overBookThresholdPct;
   state.diagnosisEligibleStatuses = d.settings.diagnosisEligibleStatuses || [];
   state.diagMinRepairTotal = d.settings.diagMinRepairTotal ?? 119;
-  state.openHours = d.settings.openHours || { start: "10:00", end: "18:00" };
+  state.openHours = d.settings.openHours || null;
   state.manualTimeNote = !!d.settings.manualTimeNote;
   state.showMoney = d.settings.showMoney !== false;
   state.showTeamBook = d.settings.showTeamBook === true;
@@ -2232,7 +2243,7 @@ function meterBlock(title, actualSec, goalSec, kind) {
   const pct = Math.min(100, (actualSec/goalSec)*100);
   const d = new Date(nowMs());
   const hours = d.getHours() + d.getMinutes() / 60;
-  const paceFrac = Math.min(1, Math.max(0, (hours - openStart()) / (openEnd() - openStart())));
+  const paceFrac = todayHours().closed ? 0 : Math.min(1, Math.max(0, (hours - openStart()) / (openEnd() - openStart())));
   const expectedSec = goalSec * paceFrac;
   const diff = actualSec - expectedSec;
   const ahead = diff >= 0;
@@ -2248,7 +2259,7 @@ function meterBlock(title, actualSec, goalSec, kind) {
         <div class="meter-fill" style="width:${pct}%"></div>
         <div class="meter-pace" style="left:${paceFrac*100}%" title="Expected pace right now"></div>
       </div>
-      <div class="meter-note">Grey tick = where you'd be on pace right now (${openLabel()} day)</div>
+      <div class="meter-note">Grey tick = where you'd be on pace right now (${openLabel()})</div>
     </div>
   `;
 }
@@ -3024,6 +3035,7 @@ function teamToday() {
 function paceFraction() {
   const d = new Date(nowMs());
   const hours = d.getHours() + d.getMinutes() / 60;
+  if (todayHours().closed) return 0;
   return Math.min(1, Math.max(0, (hours - openStart()) / (openEnd() - openStart())));
 }
 // Big team book-time bar: everyone active today with a goal, added together, vs where the team should be by now.
@@ -3038,7 +3050,7 @@ function renderTeamBook() {
   const fmtPct = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0) + "%";
   const ahead = diff >= 0;
   const chip = pace === 0
-    ? `<span class="status-chip">Pace starts at ${hourLabel(state.openHours?.start || "10:00")}</span>`
+    ? `<span class="status-chip">${todayHours().closed ? "Closed today" : `Pace starts at ${hourLabel(todayHours().start)}`}</span>`
     : `<span class="status-chip ${ahead ? "good" : "serious"}">${ahead ? "▲ Ahead" : "▼ Behind"} ${fmtHM(Math.abs(diff))}${showPct ? ` · ${fmtPct(pctOf(diff))}` : ""}</span>`;
   const maxAbs = Math.max(1, ...people.map(x => Math.abs(pctOf(x.diff))));
   const rows = people.slice().sort((a, b) => b.diff - a.diff).map(x => {
@@ -3058,7 +3070,7 @@ function renderTeamBook() {
         <div class="meter-fill" style="width:${Math.min(100, (B / G) * 100)}%"></div>
         <div class="meter-pace" style="left:${pace * 100}%" title="Where the team should be right now (${fmtHM(E)})"></div>
       </div>
-      <div class="meter-note">${people.length} people with a book-time goal today · grey tick = on pace (${fmtHM(E)} by now, ${openLabel()} day)</div>
+      <div class="meter-note">${people.length} people with a book-time goal today · grey tick = on pace (${fmtHM(E)} by now, ${openLabel()})</div>
       <div class="tb-head"><span>Pushing it ahead ▲ / dragging it down ▼</span><span class="meter-note">% = share of the team's pace</span></div>
       <div class="tb-list">${rows}</div>
     </div>`;
@@ -3394,7 +3406,7 @@ const ADMIN_MENU = [
   { key: "apps",     icon: "📱", label: "App settings",           desc: "Settings for each LR App — Calendar, CC Report, Consult Timer, Mobile Scanner" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
-  { key: "hours",    icon: "🕙", label: "Open hours",             desc: "When the shop is open — the \"on pace\" ticks run across these hours" },
+  { key: "hours",    icon: "🕙", label: "Open hours",             desc: "Hours for each day of the week + special dates — the \"on pace\" ticks run across them" },
   { key: "public",   icon: "🌐", label: "Public access",          desc: "A shared PIN so other shops can use the Service Tools (no RepairShopr, read-only lists)" },
   { key: "rs",       icon: "🔌", label: "RepairShopr connection", desc: "Check the API link, statuses & Issue Types" },
 ];
@@ -3480,7 +3492,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-107";
+const APP_BUILD = "52-108";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3795,24 +3807,67 @@ function renderAdminGoals() {
       </table>
     </div>`;
 }
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function hoursCopy() {
+  const oh = state.openHours || {};
+  const week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, { ...((oh.week || {})[d] || (d === 0 ? { closed: true } : { start: "10:00", end: "18:00" })) }]));
+  return { week, special: JSON.parse(JSON.stringify(oh.special || {})) };
+}
+function hoursRow(d, id, onchange) {
+  const open = !d.closed;
+  return `<label class="role-check"><input type="checkbox" id="${id}-open" ${open ? "checked" : ""} onchange="${onchange}"> Open</label>
+    <input id="${id}-start" type="time" class="admin-input oh-time" value="${esc(d.start || "10:00")}" ${open ? "" : "disabled"} onchange="${onchange}">
+    <span class="meter-note">to</span>
+    <input id="${id}-end" type="time" class="admin-input oh-time" value="${esc(d.end || "18:00")}" ${open ? "" : "disabled"} onchange="${onchange}">`;
+}
+function readHoursRow(id) {
+  if (!document.getElementById(id + "-open").checked) return { closed: true };
+  return { start: document.getElementById(id + "-start").value || "10:00", end: document.getElementById(id + "-end").value || "18:00" };
+}
 function renderAdminHours() {
-  const h = state.openHours || { start: "10:00", end: "18:00" };
+  const h = hoursCopy();
+  const order = [1, 2, 3, 4, 5, 6, 0];   // Monday first
+  const special = Object.keys(h.special).sort();
+  const sd = state.ohSpecialDraft || {};
   return `${backCrumb()}
     <div class="panel">
       <h2>🕙 Open hours</h2>
-      <div class="meter-note" style="margin-bottom:10px">The grey "on pace" tick on the book and actual time bars (My Day and the Team tab) moves from 0 at opening to the full goal at closing.</div>
-      <div class="safe-add">
-        <label class="role-check">Open <input id="open-start" type="time" class="admin-input" style="width:130px" value="${esc(h.start)}" onchange="setOpenHours()"></label>
-        <label class="role-check">Close <input id="open-end" type="time" class="admin-input" style="width:130px" value="${esc(h.end)}" onchange="setOpenHours()"></label>
-        <span class="meter-note">Now: ${esc(openLabel())}</span>
+      <div class="meter-note" style="margin-bottom:10px">The grey "on pace" tick on the book and actual time bars (My Day and the Team tab) moves from 0 at opening to the full goal at closing. On a closed day it stays at 0. Saves as you change it.</div>
+      <table class="oh-table"><tbody>
+        ${order.map(d => `<tr class="${d === new Date(state.today + "T12:00:00Z").getUTCDay() ? "oh-today" : ""}"><td><b>${DAY_NAMES[d]}</b></td><td>${hoursRow(h.week[d], "oh-" + d, "saveOpenHours()")}</td></tr>`).join("")}
+      </tbody></table>
+      <h3 style="margin:18px 0 6px">Special days</h3>
+      <div class="meter-note" style="margin-bottom:8px">Holidays, early closes, events — these beat the weekly hours on that date.</div>
+      ${special.length ? `<table class="oh-table"><tbody>${special.map(date => `<tr><td><b>${esc(shortDay(date))}</b> <span class="meter-note">${esc(date)}</span></td><td>${hoursRow(h.special[date], "ohs-" + date, "saveOpenHours()")}</td>
+        <td><button class="bt-del" title="Remove this special day" onclick="removeSpecialDay(${jsArg(date)})">✕</button></td></tr>`).join("")}</tbody></table>` : ""}
+      <div class="safe-add" style="margin-top:8px">
+        <input id="ohs-new-date" type="date" class="admin-input" value="${esc(sd.date || "")}" onchange="state.ohSpecialDraft = { ...(state.ohSpecialDraft || {}), date: this.value }">
+        <button class="btn small" onclick="addSpecialDay()">+ Add special day</button>
       </div>
+      <div class="meter-note" style="margin-top:10px">Today: ${esc(openLabel())}</div>
     </div>`;
 }
-function setOpenHours() {
-  const start = document.getElementById("open-start").value, end = document.getElementById("open-end").value;
-  if (!start || !end) return;
-  if (end <= start) { showToast("Closing time has to be after opening time", "error"); render(); return; }
-  mutate("/admin/open-hours", { start, end }, () => { state.openHours = { start, end }; });
+function saveOpenHours() {
+  const h = hoursCopy();
+  for (const d of [0, 1, 2, 3, 4, 5, 6]) h.week[d] = readHoursRow("oh-" + d);
+  for (const date of Object.keys(h.special)) h.special[date] = readHoursRow("ohs-" + date);
+  const bad = [...Object.entries(h.week).map(([d, x]) => [DAY_NAMES[d], x]), ...Object.entries(h.special)].find(([, x]) => !x.closed && x.end <= x.start);
+  if (bad) { showToast(`${bad[0]}: closing time has to be after opening time`, "error"); render(); return; }
+  mutate("/admin/open-hours", h, () => { state.openHours = h; });
+}
+function addSpecialDay() {
+  const date = (state.ohSpecialDraft || {}).date;
+  if (!date) { showToast("Pick a date first", "error"); return; }
+  const h = hoursCopy();
+  if (h.special[date]) { showToast("That date is already on the list", "error"); return; }
+  const wd = new Date(date + "T12:00:00Z").getUTCDay();
+  h.special[date] = { ...h.week[wd] };   // starts as that weekday's normal hours — change from there
+  state.ohSpecialDraft = {};
+  mutate("/admin/open-hours", h, () => { state.openHours = h; });
+}
+function removeSpecialDay(date) {
+  const h = hoursCopy(); delete h.special[date];
+  mutate("/admin/open-hours", h, () => { state.openHours = h; });
 }
 function setDiagMinTotal(val) {
   const v = Math.max(0, Math.round(Number(String(val).replace(/[^0-9.]/g, "")) || 0));

@@ -161,12 +161,7 @@ export default async (req, context) => {
           case "/admin/cc-auto-test":       try { return json(await sendCardReport({ reason: "test", settings: body && body.settings ? cleanAutoSettings(body.settings) : undefined })); } catch (e) { throw new HttpError(400, e.message); }
           case "/admin/show-money":         return json(await setSetting("show_money", !!body.on));
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
-          case "/admin/open-hours": {
-            const hm = v => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(v || "").trim()); if (!m) throw new HttpError(400, "Use a time like 10:00 or 18:30"); return m[1].padStart(2, "0") + ":" + m[2]; };
-            const start = hm(body.start), end = hm(body.end);
-            if (end <= start) throw new HttpError(400, "Closing time has to be after opening time");
-            return json(await setSetting("open_hours", { start, end }));
-          }
+          case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
           case "/admin/eligible-statuses":  return json(await setSetting("diagnosis_eligible_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/person":             return json(await upsertPerson(me, body));
@@ -259,8 +254,8 @@ async function loadSettings(sql) {
     diagnosisEligibleStatuses: s.diagnosis_eligible_statuses || [],
     // Repair total needed to earn diagnosis credit AND repair credit on the same ticket.
     diagMinRepairTotal: Number(s.diag_min_repair_total ?? 119),
-    // Shop open hours (24h "HH:MM") — the "on pace" ticks on My Day and the Team tab run across them.
-    openHours: { start: s.open_hours?.start || "10:00", end: s.open_hours?.end || "18:00" },
+    // Shop open hours per weekday (0 = Sunday) + special dates — the "on pace" ticks run across them.
+    openHours: openHoursOf(s.open_hours),
     manualTimeNote: s.manual_time_note === true,
     showMoney: s.show_money !== false,
     showTeamBook: s.show_team_book === true, // Team tab "Team book time" bar (off unless turned on)
@@ -1256,6 +1251,31 @@ async function setSetting(key, value) {
   const sql = db();
   await sql`insert into settings (key, value) values (${key}, ${sql.json(value)}) on conflict (key) do update set value = excluded.value`;
   return { ok: true };
+}
+
+/* ---------- 🕙 Open hours: a time range (or closed) for each weekday, plus special dates (holidays…) ---------- */
+const DEFAULT_DAY = { start: "10:00", end: "18:00" };
+function openHoursOf(v) {
+  if (v?.week) return { week: v.week, special: v.special || {} };
+  const one = v?.start ? { start: v.start, end: v.end } : DEFAULT_DAY;   // older single setting → every day the same
+  return { week: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, d === 0 ? { closed: true } : { ...one }])), special: {} };   // closed Sundays
+}
+function cleanOpenHours(b) {
+  const hm = v => { const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(v || "").trim()); if (!m) throw new HttpError(400, "Use a time like 10:00 or 18:30"); return m[1].padStart(2, "0") + ":" + m[2]; };
+  const day = (d, label) => {
+    if (!d || d.closed) return { closed: true };
+    const start = hm(d.start), end = hm(d.end);
+    if (end <= start) throw new HttpError(400, `${label}: closing time has to be after opening time`);
+    return { start, end };
+  };
+  const NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const week = Object.fromEntries(NAMES.map((n, i) => [i, day(b?.week?.[i], n)]));
+  const special = {};
+  for (const [date, d] of Object.entries(b?.special || {}).slice(0, 100)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "Bad date");
+    special[date] = day(d, date);
+  }
+  return { week, special };
 }
 
 async function setBookTimeCell({ cat, sub, rowIdx, colIdx, value, addon }) {
