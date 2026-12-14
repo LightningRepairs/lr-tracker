@@ -8,7 +8,7 @@ import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn
 import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS, subOk } from "../../lib/booktime.mjs";
 import {
-  getTickets, getUsers, assignTicket, setTicketIssueType, postComment, invalidate, patchCachedTicket, probeRs, RsError, RS_SUBDOMAIN,
+  getTickets, getUsers, assignTicket, setTicketIssueType, setTicketStatus, ticketStatusList, postComment, invalidate, patchCachedTicket, probeRs, RsError, RS_SUBDOMAIN,
   whoIsKey, defaultKey, forgetDefaultKey, setTicketDueDate, getMoney, listTimers, timerOp, getNotesToday, ticketsWithoutInvoice,
 } from "../../lib/rs.mjs";
 import { encryptSecret, decryptSecret, last4 } from "../../lib/secrets.mjs";
@@ -24,6 +24,7 @@ import { consultConfig, searchProducts, setConsultProduct, openInvoice, billCons
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { rulesOf, cleanRules, autoBookMap, autoBookFor } from "../../lib/autobook.mjs";
+import { listWorksheets, saveWorksheets, addWorksheet, removeWorksheet, worksheetTemplates, worksheetRules, saveWorksheetRules } from "../../lib/worksheets.mjs";
 import { DEFAULT_BT_RULES } from "../../lib/btrules-default.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice, rereadInvoices } from "../../lib/reports.mjs";
 import { getAutoSettings, cleanAutoSettings, webhookInfo, setWebhook, sendCardReport, lastAutoRun, sendReportNow, discordReady, pingWebhook, getSendMessage, setSendMessage } from "../../lib/ccauto.mjs";
@@ -103,6 +104,13 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/android/auto-rules") return json(await autoRules(url.searchParams.get("platform")));
     if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
     if (req.method === "GET" && route === "/consult/config") return json(await consultConfig());
+    if (req.method === "GET" && route === "/ticket-statuses") return json(await ticketStatuses());
+    // 📋 Ticket worksheets (RepairShopr) — anyone signed in reads / fills them, using their own RS key when they have one.
+    if (req.method === "GET" && route === "/worksheets") {
+      const worksheets = await listWorksheets(url.searchParams.get("ticketId"), { key: keyFor(me) });   // learns templates first
+      const [templates, rules] = await Promise.all([worksheetTemplates(), worksheetRules()]);
+      return json({ worksheets, templates, rules });
+    }
     if (req.method === "GET" && route === "/consult/open-invoice") return json(await openInvoice(url.searchParams.get("ticketId")));
     if (req.method === "POST") {
       switch (route) {
@@ -117,6 +125,7 @@ export default async (req, context) => {
         case "/note":          return json(await addNote(me, body));
         case "/assign":        return json(await assign(me, body));
         case "/issue-type":    return json(await setIssueType(me, body));
+        case "/status":        return json(await setStatus(me, body));
         case "/credit":        return json(await setCredit(me, body));
         case "/diagnosis":     return json(await answerDiagnosis(me, body));
         case "/input/dismiss": return json(await dismissInput(me, body));
@@ -128,6 +137,11 @@ export default async (req, context) => {
         case "/android/forget-removed": return json(await forgetRemoved(body.pkg, body.platform));   // any staff, from the scanner
         case "/android/classify":      return json(await classifyApp(body, { admin: !!(me.is_admin || me.is_keyholder) }));   // anyone adds; only admins remove/move
         case "/consult/bill":          return json(await billConsult(me, body, { invoiceKey: keyFor(me) }));
+        case "/worksheets/save":       return json(await saveWorksheets(body.ticketId, body.items, { userName: await rsNameOf(me), key: keyFor(me) }));
+        case "/worksheets/add":        return json(await addWorksheet(body.ticketId, { templateId: body.templateId, title: body.title, key: keyFor(me) }));
+        case "/worksheets/remove":
+          if (!me.is_admin && !me.is_keyholder) throw new HttpError(403, "Only admins and keyholders can remove a worksheet");
+          return json(await removeWorksheet(body.ticketId, body.wsId, { key: keyFor(me) }));
         case "/schedule/calloff-undo": return json(await undoCallOff(me, body));
         case "/schedule/pto":          return json(await requestPto(me, body));
         case "/schedule/pto-cancel":   return json(await cancelPto(me, body));
@@ -165,6 +179,7 @@ export default async (req, context) => {
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
           case "/admin/booktime-rules":     return json(await saveBtRules(body));
+          case "/admin/worksheet-rules":    return json({ ok: true, rules: await saveWorksheetRules(body.rules) });
           case "/admin/booktime-reread":    return json(await btReread(body));
           case "/admin/eligible-statuses":  return json(await setSetting("diagnosis_eligible_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
@@ -197,6 +212,11 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/admin/report") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
       return json(await report(url.searchParams));
+    }
+    if (req.method === "GET" && route === "/admin/worksheets") {
+      if (!me.is_admin) throw new HttpError(403, "Admins only");
+      const [templates, rules] = await Promise.all([worksheetTemplates(), worksheetRules()]);
+      return json({ templates, rules });
     }
     if (req.method === "GET" && route === "/admin/booktime-preview") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
@@ -311,7 +331,7 @@ async function buildState(me, { force = false } = {}) {
     sql`select * from ticket_state where ticket_id = any(${ids}::bigint[])`,
     sql`select * from work_log where ticket_id = any(${ids}::bigint[]) and work_date = ${t0}`,
     sql`select * from assignment_log where ticket_id = any(${ids}::bigint[]) and work_date = ${t0}`,
-    sql`select ticket_id, person_id from notes where ticket_id = any(${ids}::bigint[]) and work_date = ${t0}`,
+    sql`select ticket_id, person_id, created_at from notes where ticket_id = any(${ids}::bigint[]) and work_date = ${t0}`,
     sql`select * from timers where ticket_id = any(${ids}::bigint[]) and state <> 'idle'`,
     sql`select ticket_id, person_id, sum(seconds)::int as s from time_entries where ticket_id = any(${ids}::bigint[]) group by 1,2`,
     sql`select ticket_id, person_id, sum(seconds)::int as s from time_entries where ticket_id = any(${ids}::bigint[]) and work_date = ${t0} group by 1,2`,
@@ -416,7 +436,7 @@ async function buildState(me, { force = false } = {}) {
       repairLocked: !!s.repair_locked,
       workLog: (workBy.get(t.id) || []).map(w => ({ personId: w.person_id, date: dstr(w.work_date), outcome: w.outcome, creditedMinutes: w.credited_minutes, loggedAt: ms(w.logged_at) })),
       assignmentLog: (assignBy.get(t.id) || []).map(a => ({ personId: a.person_id, date: dstr(a.work_date) })),
-      notes: (notesBy.get(t.id) || []).map(n => ({ author: n.person_id, date: t0 })),
+      notes: (notesBy.get(t.id) || []).map(n => ({ author: n.person_id, date: t0, at: ms(n.created_at) })),
       queuedToday: (queueBy.get(t.id) || []).map(q => q.person_id), // people who had it in their queue today
       pushedToday: (pushBy.get(t.id) || []).map(p => ({ personId: p.person_id, at: ms(p.created_at), toStatus: p.to_status })),
       completion: completionBy.get(t.id) || null,
@@ -873,6 +893,38 @@ async function assign(me, { ticketId, personId }) {
 
 // Changes the Issue Type on the RepairShopr ticket itself (only RS's own types allowed), and resets
 // the model/repair picks since they belonged to the old type.
+/* ---------------- ticket status (My Day: your queue + Awaiting Client) ---------------- */
+const AWAITING_CLIENT = /(awaiting|waiting\s+on)\s*(client|customer)/i;
+/** Statuses to offer: RepairShopr's own list when its API gives it, else every status seen + the configured ones. */
+async function ticketStatuses() {
+  const st = await ticketStatusList().catch(() => ({ list: null }));
+  if (st?.list?.length) return { statuses: st.list, from: "repairshopr" };
+  const settings = await loadSettings(db());
+  const seen = new Set(["Resolved", ...(settings.queueStatuses || []), ...(settings.diagnosisEligibleStatuses || [])]);
+  try { for (const t of (await getTickets({ maxWaitMs: 2500 })).value?.list || []) if (t.status) seen.add(t.status); } catch (e) {}
+  for (const r of await db()`select distinct rs_status from ticket_state where rs_status is not null and rs_synced_at > now() - interval '60 days'`) seen.add(r.rs_status);
+  return { statuses: [...seen].sort((a, b) => a.localeCompare(b)), from: "seen" };
+}
+/** Change a ticket's status in RepairShopr — only your own tickets, while they're in your queue or Awaiting Client. */
+async function setStatus(me, { ticketId, status }) {
+  const id = ticketIdOf(ticketId);
+  const to = String(status || "").trim().slice(0, 60);
+  if (!to) throw new HttpError(400, "Pick a status");
+  const list = (await getTickets({ maxWaitMs: 4000 })).value?.list || [];
+  const t = list.find(x => x.id === id);
+  if (!t) throw new HttpError(404, "That ticket isn't on the open list");
+  if (me.rs_user_id == null || String(t.rsUserId) !== String(me.rs_user_id)) throw new HttpError(403, "You can only change the status of tickets assigned to you");
+  const settings = await loadSettings(db());
+  const inQueue = (settings.queueStatuses || []).some(q => q.trim().toLowerCase() === String(t.status || "").trim().toLowerCase());
+  if (!inQueue && !AWAITING_CLIENT.test(t.status || "")) throw new HttpError(403, "Only tickets in your queue or Awaiting Client can be changed here");
+  if (t.status === to) return { ok: true, status: to };
+  await setTicketStatus(id, to, keyFor(me));
+  // The cached list updates now; ticket_state keeps the old status until the next sync, which then sees the move
+  // (push / diagnosis question work exactly as if it was changed in RepairShopr).
+  await patchCachedTicket(id, { status: to });
+  return { ok: true, status: to };
+}
+
 async function setIssueType(me, { ticketId, issueType }) {
   const id = ticketIdOf(ticketId);
   if (!RS_ISSUE_TYPES.includes(issueType)) throw new HttpError(400, "Not a RepairShopr Issue Type");
@@ -1264,6 +1316,18 @@ async function setRoleGoal({ position, book, actual }) {
   goals[position] = book == null ? null : { book: mins(book), actual: mins(actual ?? book) };
   return setSetting("role_goals", goals);
 }
+/** The name RepairShopr shows for a worksheet answer: this person's RS user name (else their name in the app). */
+async function rsNameOf(me) {
+  try {
+    if (me.rs_user_id != null) {
+      const [r] = await db()`select value from rs_cache where key = 'users'`;
+      const u = (r?.value || []).find(x => String(x.id) === String(me.rs_user_id));
+      if (u?.name) return u.name;
+    }
+  } catch (e) { console.warn("rs name", e.message); }
+  return me.name;
+}
+
 /* ---------------- ⚡ auto book time rules ---------------- */
 async function saveBtRules(b) {
   const sql = db();

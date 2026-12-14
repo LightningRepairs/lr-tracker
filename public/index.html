@@ -687,7 +687,34 @@
   .btr-dflt { background: #fff4d6; color: #a87400; } .btr-lab, .btr-ign { background: var(--surface-2); color: var(--text-muted); }
   .btr-try { width: 100%; min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace !important; font-size: 12.5px !important; }
   .btr-total { font-size: 22px; font-weight: 700; color: var(--book); margin: 8px 0; }
+  .wsr-chk { display: inline-block; margin: 0 12px 4px 0; font-size: 12.5px; white-space: nowrap; }
   .btr-click { cursor: pointer; } .btr-click:hover { background: var(--surface-2); }
+
+  /* 📋 worksheets */
+  .tcell-wrap { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+  .tcell-wrap .tcell-ticket { flex: 1 1 auto; min-width: 0; }
+  button.ticket-status.clickable { border: 0; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  button.ticket-status.clickable:hover { filter: brightness(.95); text-decoration: underline; }
+  .status-select { max-width: 100%; }
+  .ws-btn { flex: none; border: 1px solid var(--border); background: var(--surface); border-radius: 6px; font-size: 12px; line-height: 1; padding: 3px 4px; cursor: pointer; margin-top: 2px; }
+  .ws-btn:hover { background: var(--surface-2); }
+  .sc-modal.ws-modal { width: min(880px, 100%); }
+  .ws-top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; } .ws-top h3 { flex: 1; margin: 0; font-size: 16px; }
+  .ws-card { border: 1px solid var(--grid); border-radius: 10px; margin: 8px 0; overflow: hidden; }
+  .ws-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface-2); cursor: pointer; } .ws-head b { flex: 1; }
+  .ws-bar { width: 90px; height: 6px; background: var(--grid); border-radius: 9px; overflow: hidden; } .ws-bar i { display: block; height: 100%; background: #1f9d55; }
+  .ws-pill { display: inline-block; border-radius: 5px; padding: 0 7px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .ws-pill.ok { background: #e3f5ea; color: #1f9d55; } .ws-pill.warn { background: #fff4d6; color: #a87400; } .ws-pill.auto { background: #efe7fb; color: #6a3fc0; }
+  .ws-section { padding: 8px 12px 2px; font-size: 11.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--grid); }
+  .ws-field { display: grid; grid-template-columns: 190px 1fr 150px; gap: 10px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--grid); }
+  .ws-name { font-weight: 600; font-size: 13px; } .ws-who { font-size: 11px; color: var(--text-muted); }
+  .ws-opts { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ws-opt { border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .ws-opt.on { background: var(--brand-navy); color: #fff; border-color: var(--brand-navy); } .ws-opt.on.auto { background: #6a3fc0; border-color: #6a3fc0; }
+  .ws-odd { font-size: 12px; color: #a87400; } .ws-textin { width: 100%; font: inherit; font-size: 13px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
+  .ws-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
+  .ws-add { display: flex; gap: 8px; margin-top: 10px; } .ws-add select { font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
+  @media (max-width: 760px) { .ws-field { grid-template-columns: 1fr; } }
   .addon-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .auto-book { grid-column: 1 / -1; font-size: 12px; color: var(--book); background: color-mix(in srgb, var(--book) 10%, transparent); border-radius: 6px; padding: 3px 8px; cursor: help; }
   .addon-line .addon-select { width: 150px; flex: none; padding: 2px 6px; font-size: 12px; }
@@ -2381,6 +2408,7 @@ function applyRoute() {
   if (state.adminSection === "mobile") setTimeout(() => { acLoadSafe().catch(e => showToast(e.message, "error")); acPD().autoLoading = null; acLoadAuto().catch(e => showToast(e.message, "error")); }, 0);
   if (state.adminSection === "consult") setTimeout(ctOpen, 0);
   if (state.adminSection === "booktime") setTimeout(btLoadBackup, 0);
+  if (state.adminSection === "worksheets") state.wsr = null;   // reload templates/rules each visit
   if (state.adminSection === "public") setTimeout(loadPublicAccess, 0);
   if (!location.hash || location.hash !== routeFromState()) history.replaceState(null, "", routeFromState()); // bounced → fix the address bar
 }
@@ -2447,6 +2475,8 @@ function renderApp() {
       ${state.rsError ? `<div class="rs-warning"><b>Can't reach RepairShopr right now</b> — showing what the app already knows. ${state.currentUser.admin ? `<br><span style="opacity:.8">${esc(state.rsError)}</span>` : ""}</div>` : ""}
       ${state.tab === 'day' ? renderDay() : state.tab === 'team' ? renderTeam() : state.tab === 'admin' ? renderAdmin() : state.tab === 'reports' ? renderReports() : state.tab === 'apps' ? renderApps() : renderSettings()}
     </main>
+    ${state.ws ? renderWorksheetModal() : ""}
+    ${state.statusAsk ? renderStatusAsk() : ""}
   `;
 }
 function setTab(t) {
@@ -2853,12 +2883,127 @@ function renderDiagnosisRow(t) {
 }
 // Ticket number, customer, credit badges and subject — compact, two short lines.
 // noBadges: the credit badges (🩺 Diagnosed by …) are shown elsewhere in the row (queue rows: next to the Type).
+/* ---------- 📋 Ticket worksheets (RepairShopr) ---------- */
+// Read / add / fill / mark complete. Every pick saves to RepairShopr right away, as the signed-in tech.
+// Rules (Admin Console → Worksheets): "When No Power is YES → these fields get their Untestable option".
+const WS_UNTESTABLE = /untestable|un-testable|can.?t test|cannot test|not testable|n\/a/i;
+function wsS() { return state.ws; }
+async function openWorksheets(ticketId, ev) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const t = findTicket(ticketId);
+  state.ws = { ticketId, title: t ? `#${t.num ?? ""} · ${t.subject || ""}` : `Ticket ${ticketId}`, loading: true, data: null, open: {}, busy: false, addTpl: "", err: null };
+  render();
+  try { const d = await api(`/worksheets?ticketId=${ticketId}`); if (state.ws?.ticketId === ticketId) { state.ws.data = d; d.worksheets.forEach(w => { state.ws.open[w.id] = !w.complete; }); } }
+  catch (e) { if (state.ws) state.ws.err = e.message; }
+  if (state.ws) state.ws.loading = false;
+  render();
+}
+function closeWorksheets() { state.ws = null; render(); }
+const wsUntestable = f => (f.options || []).find(o => WS_UNTESTABLE.test(o));
+// One pick → this field + whatever the rules say, across every worksheet on the ticket. Returns save items.
+function wsPlan(wsId, slug, value) {
+  const list = wsS().data.worksheets, rules = wsS().data.rules || [];
+  const items = new Map(), put = (w, s, v, auto) => { const it = items.get(w.id) || { wsId: w.id, answers: {}, auto: [] }; it.answers[s] = v; if (auto) it.auto.push(s); items.set(w.id, it); };
+  const src = list.find(w => w.id === wsId); put(src, slug, value, false);
+  for (const r of rules) {
+    if (r.when !== slug) continue;
+    const on = value === r.is;
+    for (const w of list) for (const f of w.fields) {
+      if (!r.set.includes(f.slug) || (w.id === wsId && f.slug === slug)) continue;
+      const u = wsUntestable(f); if (!u) continue;
+      if (on && (!f.value || f.auto)) put(w, f.slug, u, true);            // fill blanks (and earlier auto-picks)
+      else if (!on && f.auto && f.value === u) put(w, f.slug, "", false);  // trigger changed back: clear what the rule set
+    }
+  }
+  return [...items.values()];
+}
+async function wsSave(items, msg) {
+  const s = wsS(); if (!s || !items.length) return;
+  // Optimistic: show it right away.
+  for (const it of items) { const w = s.data.worksheets.find(x => x.id === it.wsId); if (!w) continue;
+    for (const [slug, v] of Object.entries(it.answers)) { const f = w.fields.find(x => x.slug === slug); if (f) { f.value = v || null; f.auto = it.auto.includes(slug); f.filledBy = v ? (state.currentUser?.name || "") : null; } }
+    if (it.complete != null) w.complete = it.complete; }
+  s.busy = true; render();
+  try {
+    const r = await api("/worksheets/save", { ticketId: s.ticketId, items });
+    if (state.ws === s) { s.data.worksheets = r.worksheets; }
+    if (!r.ok) showToast(`RepairShopr didn't keep: ${r.failed.join(", ")} — try again`, "error");
+    else if (msg) showToast(msg, "success");
+  } catch (e) { showToast(e.message, "error"); await openWorksheets(s.ticketId); return; }
+  s.busy = false; render();
+}
+function wsPick(wsId, slug, value) {
+  const w = wsS().data.worksheets.find(x => x.id === wsId), f = w?.fields.find(x => x.slug === slug);
+  if (!f) return;
+  const items = wsPlan(wsId, slug, f.value === value ? "" : value);   // clicking the picked option again clears it
+  const extra = items.reduce((n, it) => n + Object.keys(it.answers).length, 0) - 1;
+  wsSave(items, extra > 0 ? `Saved · ${extra} more field${extra === 1 ? "" : "s"} set by a rule` : null);
+}
+function wsText(wsId, slug, el) {
+  const w = wsS().data.worksheets.find(x => x.id === wsId), f = w?.fields.find(x => x.slug === slug);
+  if (!f || String(f.value || "") === el.value) return;
+  wsSave([{ wsId, answers: { [slug]: el.value }, auto: [] }]);
+}
+function wsComplete(wsId, on) { wsSave([{ wsId, answers: {}, auto: [], complete: on }], on ? "Marked complete" : "Marked not complete"); }
+async function wsAdd() {
+  const s = wsS(); if (!s.addTpl) return;
+  s.busy = true; render();
+  try { const r = await api("/worksheets/add", { ticketId: s.ticketId, templateId: +s.addTpl }); s.data.worksheets = r.worksheets; const n = r.worksheets[r.worksheets.length - 1]; if (n) s.open[n.id] = true; s.addTpl = ""; showToast("Worksheet added", "success"); }
+  catch (e) { showToast(e.message, "error"); }
+  s.busy = false; render();
+}
+async function wsRemove(wsId) {
+  const s = wsS(), w = s.data.worksheets.find(x => x.id === wsId);
+  if (!w || !confirm(`Remove "${w.name}" from this ticket?\n\nIts answers are deleted in RepairShopr too.`)) return;
+  s.busy = true; render();
+  try { const r = await api("/worksheets/remove", { ticketId: s.ticketId, wsId }); s.data.worksheets = r.worksheets; showToast("Worksheet removed", "success"); }
+  catch (e) { showToast(e.message, "error"); }
+  s.busy = false; render();
+}
+function renderWorksheetModal() {
+  const s = wsS(); if (!s) return "";
+  const head = `<div class="ws-top"><h3>📋 Worksheets <span class="meter-note" style="display:inline">${esc(s.title)}</span></h3>
+    <a class="btn ghost small" href="${esc(rsTicketUrl(s.ticketId))}" target="_blank" rel="noopener">RepairShopr ↗</a><button class="btn ghost small" onclick="closeWorksheets()">Close</button></div>`;
+  let body;
+  if (s.loading) body = `<div class="meter-note">Loading from RepairShopr…</div>`;
+  else if (s.err) body = `<div class="bad-text">${esc(s.err)}</div>`;
+  else {
+    const list = s.data.worksheets, canRemove = state.currentUser?.admin || state.currentUser?.keyholder;
+    const tpls = Object.entries(s.data.templates || {}).sort((a, b) => a[1].name.localeCompare(b[1].name));
+    body = (list.length ? list.map(w => {
+      const answerable = w.fields.filter(f => f.type !== "section"), done = answerable.filter(f => f.value).length, open = !!s.open[w.id];
+      return `<div class="ws-card">
+        <div class="ws-head" onclick="wsS().open[${w.id}] = !wsS().open[${w.id}]; render()">
+          <span>${open ? "▾" : "▸"}</span><b>${esc(w.name)}</b>
+          <span class="meter-note">${done}/${answerable.length}</span><span class="ws-bar"><i style="width:${answerable.length ? 100 * done / answerable.length : 0}%"></i></span>
+          ${w.complete ? '<span class="ws-pill ok">Complete</span>' : '<span class="ws-pill warn">Not complete</span>'}
+        </div>
+        ${open ? `<div class="ws-fields">${w.fields.map(f => f.type === "section"
+          ? `<div class="ws-section">${esc(f.name)}</div>`
+          : `<div class="ws-field"><div class="ws-name">${esc(f.name)}</div>
+             <div class="ws-opts">${f.type === "text_field"
+               ? `<input id="ws-t-${w.id}-${esc(f.slug)}" type="text" class="ws-textin" value="${esc(f.value || "")}" placeholder="Type, then Enter" onkeydown="if(event.key==='Enter')this.blur()" onblur="wsText(${w.id}, ${jsArg(f.slug)}, this)">`
+               : f.options.map(o => `<button type="button" class="ws-opt ${f.value === o ? "on" : ""} ${f.value === o && f.auto ? "auto" : ""}" ${s.busy ? "disabled" : ""} onclick="wsPick(${w.id}, ${jsArg(f.slug)}, ${jsArg(o)})">${esc(o)}</button>`).join("")
+                 + (f.value && !f.options.includes(f.value) ? `<span class="ws-odd" title="This answer isn't one of the options">${esc(f.value)}</span>` : "")}</div>
+             <div class="ws-who">${f.value ? `${f.auto ? '<span class="ws-pill auto">⚡ auto</span> ' : ""}${esc(f.filledBy || "")}` : ""}</div></div>`).join("")}
+          <div class="ws-foot">
+            <label><input type="checkbox" ${w.complete ? "checked" : ""} ${s.busy ? "disabled" : ""} onchange="wsComplete(${w.id}, this.checked)"> Mark complete</label>
+            ${canRemove ? `<button class="btn ghost small" onclick="wsRemove(${w.id})">Remove worksheet</button>` : ""}
+          </div></div>` : ""}
+      </div>`;
+    }).join("") : `<div class="meter-note">No worksheets on this ticket.</div>`)
+    + `<div class="ws-add"><select onchange="wsS().addTpl = this.value"><option value="">+ Add a worksheet…</option>${tpls.map(([id, t]) => `<option value="${esc(id)}" ${s.addTpl === id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>
+        <button class="btn small" onclick="wsAdd()" ${s.busy ? "disabled" : ""}>Add</button></div>`;
+  }
+  return `<div class="sc-scrim" onclick="if (event.target === this) closeWorksheets()"><div class="sc-modal ws-modal" role="dialog" aria-modal="true">${head}${body}</div></div>`;
+}
 function ticketCell(t, noBadges) {
-  return `
+  const ws = t.id > 0 && !state.publicMode ? `<button type="button" class="ws-btn" title="Worksheets" onclick="openWorksheets(${t.id}, event)">📋</button>` : "";
+  return `<div class="tcell-wrap">${ws}
     <a class="tcell-ticket" href="${rsTicketUrl(t.id)}" target="_blank" rel="noopener noreferrer" title="Open ticket #${esc(t.num)} in RepairShopr">
       <div class="ticket-num">#${esc(t.num ?? "")} <span class="rs-link-icon">↗</span>${t.customer ? ` &middot; ${esc(t.customer)}` : ""} ${noBadges ? "" : renderCreditBadges(t)}</div>
       <div class="ticket-subject" title="${esc(t.subject)}">${esc(t.subject)}</div>
-    </a>`;
+    </a></div>`;
 }
 function outcomeBadgeLabel(w, t) {
   if (w.outcome === "repair_completed") return t.repairType ? `Completed Repair — ${t.repairType}` : "Completed Repair";
@@ -2972,7 +3117,7 @@ function renderAwaitingClientDue() {
   return `<div class="panel acd-panel ${open ? "open" : ""}">
     <button type="button" class="acd-head" onclick="${toggle}" aria-expanded="${open}"><span class="acd-caret">${open ? "▾" : "▸"}</span>
       <h2>⏳ Awaiting Client — due today / tomorrow</h2><span class="acd-count">${list.length}</span></button>
-    ${open && list.length ? `<div class="acd-list">${list.map(t => `<div class="acd-row">${ticketCell(t)}${statusPill(t)}<div class="queue-due">${renderDueCell(t)}</div></div>`).join("")}</div>` : empty}
+    ${open && list.length ? `<div class="acd-list">${tableHead("")}${list.map(t => renderTicketRow(t)).join("")}</div>` : empty}
   </div>`;
 }
 function tableHead(lastLabel) {
@@ -3303,6 +3448,68 @@ function renderCreditEditor(t) {
     </div>`;
 }
 
+/* ---------- Status changes from My Day (your queue + Awaiting Client) ---------- */
+// Click the status → pick a new one → saved to RepairShopr. No note from you on that ticket in the last
+// 15 minutes → it asks for one first (you can skip it).
+function canChangeStatus(t) { return t && t.id > 0 && !t.notOpen && t.assignedTo === state.me && (isQueueStatus(t.status) || isAwaitingClient(t)); }
+function statusCell(t) {
+  if (!canChangeStatus(t)) return statusPill(t);
+  if (state.statusEditOpen === t.id) {
+    const list = state.rsStatuses || [];
+    const opts = [...new Set([t.status, ...list])].filter(Boolean);
+    return `<select id="status-select-${t.id}" class="device-select status-select" onchange="pickStatus(${t.id}, this.value)" onblur="setTimeout(() => { if (state.statusEditOpen === ${t.id} && !state.statusAsk) { state.statusEditOpen = null; render(); } }, 150)">
+      ${opts.map(s => `<option ${s === t.status ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
+  }
+  return `<button type="button" class="ticket-status clickable ${statusClass(t.status)}" onclick="openStatusEdit(${t.id})" title="${esc(t.status || "")} — click to change it (saves to RepairShopr)">${esc(t.status || "—")} ▾</button>`;
+}
+async function openStatusEdit(id) {
+  if (!state.rsStatuses) {   // load the list once, before the dropdown opens (re-rendering an open dropdown closes it)
+    try { state.rsStatuses = (await api("/ticket-statuses")).statuses; } catch (e) { showToast(e.message, "error"); return; }
+  }
+  state.statusEditOpen = id; render();
+  const el = document.getElementById(`status-select-${id}`);
+  el?.focus();
+  try { el?.showPicker?.(); } catch (e) {}
+}
+const NOTE_WINDOW_MS = 15 * 60 * 1000;
+function notedRecently(t) { return (t.notes || []).some(n => n.author === state.me && n.at && nowMs() - n.at < NOTE_WINDOW_MS); }
+function pickStatus(id, to) {
+  const t = findTicket(id);
+  if (!t || to === t.status) { state.statusEditOpen = null; render(); return; }
+  if (notedRecently(t)) { state.statusEditOpen = null; doStatusChange(id, to); return; }
+  state.statusAsk = { id, to, text: "" }; state.statusEditOpen = null; render();
+  setTimeout(() => document.getElementById("status-note-input")?.focus(), 0);
+}
+async function doStatusChange(id, to, note) {
+  const t = findTicket(id); const from = t.status;
+  if (note) {
+    const r = await mutate("/note", { ticketId: id, text: note }, () => { (t.notes ||= []).push({ author: state.me, date: state.today, at: nowMs() }); });
+    if (!r) return;
+  }
+  const r = await mutate("/status", { ticketId: id, status: to }, () => { t.status = to; });
+  if (r) showToast(`#${t.num}: ${from} → ${to}`, "success");
+}
+function statusAskSubmit(withNote) {
+  const a = state.statusAsk; if (!a) return;
+  const text = withNote ? (a.text || "").trim() : "";
+  if (withNote && !text) { document.getElementById("status-note-input")?.focus(); return; }
+  state.statusAsk = null; render();
+  doStatusChange(a.id, a.to, text);
+}
+function renderStatusAsk() {
+  const a = state.statusAsk; if (!a) return "";
+  const t = findTicket(a.id);
+  return `<div class="sc-scrim" onclick="if (event.target === this) { state.statusAsk = null; render(); }"><div class="sc-modal" role="dialog" aria-modal="true">
+    <h3 style="margin:0 0 4px">Leave a note?</h3>
+    <div class="meter-note" style="margin-bottom:8px">#${esc(t?.num ?? "")} ${esc(t?.subject || "")}: <b>${esc(t?.status || "")}</b> → <b>${esc(a.to)}</b>. You haven't left a note on it in the last 15 minutes.</div>
+    <textarea id="status-note-input" data-draft="1" rows="3" style="width:100%" placeholder="What happened / what's next — posts to RepairShopr as a private comment" oninput="state.statusAsk.text = this.value"
+      onkeydown="if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) statusAskSubmit(true)">${esc(a.text)}</textarea>
+    <div class="row" style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">
+      <button class="btn small ghost" onclick="state.statusAsk = null; render()">Cancel</button>
+      <button class="btn small" onclick="statusAskSubmit(false)">Change status, no note</button>
+      <button class="btn small primary" onclick="statusAskSubmit(true)">Save note &amp; change status</button>
+    </div></div></div>`;
+}
 function renderTicketRow(t) {
   const running = t.timerState === "running";
   const paused = t.timerState === "paused";
@@ -3320,7 +3527,7 @@ function renderTicketRow(t) {
     <div class="trow" data-id="${t.id}">
       ${ticketCell(t, true)}
       ${renderDueCell(t)}
-      ${statusPill(t)}
+      ${statusCell(t)}
       ${renderDevicePicker(t, true)}
       ${renderBookCell(t)}
       ${renderActualCell(t, controls)}
@@ -3689,11 +3896,19 @@ function renderStatDetail(pid, kind) {
     const name = info.isRefurb ? `🔧 ${esc(info.subject)}` : `<b>#${esc(info.num ?? id)}</b> · ${info.customer ? `${esc(info.customer)} · ` : ""}${esc(info.subject)}`;
     const link = info.isRefurb ? `<span class="stat-ticket">${name}</span>` : `<a class="stat-ticket" href="${esc(rsTicketUrl(id))}" target="_blank" rel="noopener">${name} <span class="rs-link-icon">↗</span></a>`;
     return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}</span></div>`;
-  }).join("");
+  });
+  // Admins: resolved tickets open as full rows — fix the Model / Repair type, and split the credit, for anyone.
+  const editable = kind === "resolved" && state.currentUser?.admin
+    ? ids.map(id => state.tickets.find(x => x.id === id)).filter(t => t && t.completion) : [];
+  const editRows = editable.length ? `<div class="stat-edit done-body">
+      <div class="meter-note" style="margin:6px 0">Admin: change the Model / Repair type, or click the credit chip to split it. Today only.</div>
+      ${tableHead("Credit").replace('<div class="h-actual"><span>⏱ Actual</span></div>', '<div></div>')}
+      ${editable.map(t => renderCompletedRow(t, null)).join("")}</div>` : "";
+  const rest = editable.length ? ids.filter(id => !editable.some(t => t.id === id)) : null;
   return `<tr class="stat-detail"><td colspan="8">
     <div class="stat-head"><b>${esc(PEOPLE[pid]?.name.split(" ")[0] || pid)} — ${STAT_INFO[kind].label} (${ids.length})</b> <span class="meter-note" style="display:inline">${esc(STAT_INFO[kind].tip)}</span>
       <button class="btn ghost small" onclick="toggleStat(${jsArg(pid)}, '${kind}')">Close</button></div>
-    ${items}
+    ${editRows}${items.filter((_, i) => !rest || rest.includes(ids[i])).join("")}
   </td></tr>`;
 }
 function showResolved(pid) {
@@ -3776,6 +3991,7 @@ const ADMIN_MENU = [
   { key: "users",    icon: "👤", label: "Users",                  desc: "Positions, PINs & RepairShopr links per person" },
   { key: "apps",     icon: "📱", label: "App settings",           desc: "Settings for each LR App — Calendar, CC Report, Consult Timer, Mobile Scanner" },
   { key: "booktime", icon: "📊", label: "Book Time Database",     desc: "Standard repair times by device type" },
+  { key: "worksheets", icon: "📋", label: "Worksheets",           desc: "Auto-fill rules (No Power → Untestable…) and the RepairShopr worksheet templates seen so far" },
   { key: "goals",    icon: "🎯", label: "Daily goals",            desc: "Book & actual time goals for each role" },
   { key: "hours",    icon: "🕙", label: "Open hours",             desc: "Hours for each day of the week + special dates — the \"on pace\" ticks run across them" },
   { key: "public",   icon: "🌐", label: "Public access",          desc: "A shared PIN so other shops can use the Service Tools (no RepairShopr, read-only lists)" },
@@ -3795,6 +4011,7 @@ function renderAdmin() {
   if (state.adminSection === "rs") return renderAdminRs();
   if (state.adminSection === "reports") return renderAdminReports();
   if (state.adminSection === "btrules") return renderAdminBtRules();
+  if (state.adminSection === "worksheets") return renderAdminWorksheets();
   if (state.adminView === "category" && state.bookTimeCategories[state.adminCategory]) return renderBookTimeCategory();
   return renderBookTimeHome();
 }
@@ -3864,7 +4081,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-117";
+const APP_BUILD = "52-118";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4557,6 +4774,51 @@ function btrTryHtml() {
   return `<div class="btr-total">${btrSummary(r)}</div>${btrResultTable(r)}`;
 }
 function btrTryOut() { const el = document.getElementById("btr-try-out"); if (el) el.innerHTML = btrTryHtml(); }
+/* ---------- 📋 Admin → Worksheets: templates the app has seen + auto-fill rules ---------- */
+async function wsrLoad() {
+  try { const d = await api("/admin/worksheets"); state.wsr = { templates: d.templates, rules: d.rules, draft: JSON.parse(JSON.stringify(d.rules)), dirty: false }; }
+  catch (e) { state.wsr = { err: e.message }; }
+  render();
+}
+function wsrFields() {   // every select field seen, by slug: {slug: {name, options, templates[]}}
+  const out = {};
+  for (const [id, t] of Object.entries(state.wsr?.templates || {})) for (const f of t.fields || []) {
+    if (f.type === "section" || f.type === "text_field") continue;
+    const x = (out[f.slug] ||= { name: f.name, options: [], templates: [] });
+    for (const o of f.options || []) if (!x.options.includes(o)) x.options.push(o);
+    x.templates.push(t.name);
+  }
+  return out;
+}
+function wsrEdit(fn) { fn(state.wsr.draft); state.wsr.dirty = true; render(); }
+async function wsrSave() {
+  try { const r = await api("/admin/worksheet-rules", { rules: state.wsr.draft }); state.wsr.rules = r.rules; state.wsr.draft = JSON.parse(JSON.stringify(r.rules)); state.wsr.dirty = false; showToast("Worksheet rules saved", "success"); }
+  catch (e) { showToast(e.message, "error"); }
+  render();
+}
+function renderAdminWorksheets() {
+  const w = state.wsr;
+  if (!w) { setTimeout(wsrLoad, 0); return `<div class="panel">${backCrumb()}<h2>📋 Worksheets</h2><div class="meter-note">Loading…</div></div>`; }
+  if (w.err) return `<div class="panel">${backCrumb()}<h2>📋 Worksheets</h2><div class="bad-text">${esc(w.err)}</div></div>`;
+  const F = wsrFields(), slugs = Object.keys(F).sort((a, b) => F[a].name.localeCompare(F[b].name));
+  const canBeUntestable = s => F[s].options.some(o => WS_UNTESTABLE.test(o));
+  const tpls = Object.entries(w.templates || {}).sort((a, b) => a[1].name.localeCompare(b[1].name));
+  const rules = w.draft.map((r, i) => `<tr>
+      <td><select onchange="wsrEdit(d => { d[${i}].when = this.value; d[${i}].is = (wsrFields()[this.value]?.options || [''])[0]; })">${slugs.map(s => `<option value="${esc(s)}" ${s === r.when ? "selected" : ""}>${esc(F[s].name)}</option>`).join("")}${F[r.when] ? "" : `<option selected>${esc(r.when)}</option>`}</select></td>
+      <td><select onchange="wsrEdit(d => d[${i}].is = this.value)">${(F[r.when]?.options || [r.is]).map(o => `<option ${o === r.is ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></td>
+      <td>${slugs.filter(s => s !== r.when && canBeUntestable(s)).map(s => `<label class="wsr-chk"><input type="checkbox" ${r.set.includes(s) ? "checked" : ""} onchange="wsrEdit(d => d[${i}].set = this.checked ? [...d[${i}].set, ${jsArg(s)}] : d[${i}].set.filter(x => x !== ${jsArg(s)}))"> ${esc(F[s].name)}</label>`).join("") || '<span class="meter-note">No fields with an "Untestable" option seen yet.</span>'}</td>
+      <td><button class="btn ghost small" onclick="wsrEdit(d => d.splice(${i}, 1))">✕</button></td></tr>`).join("");
+  return `<div class="panel">${backCrumb()}<h2>📋 Worksheets</h2>
+    <div class="meter-note">Fill worksheets from the 📋 button on any ticket. RepairShopr has no list of worksheet templates, so the app learns each one (its fields and options) the first time it sees it on a ticket.</div>
+    <h3>Auto-fill rules</h3>
+    <div class="meter-note" style="margin-bottom:6px">When a field gets an answer, the fields you tick get their "Untestable" option — on every worksheet on that ticket, only where nobody answered by hand. Changing the answer back clears them again.</div>
+    <div class="btr-bar"><button class="btn small primary" onclick="wsrSave()" ${w.dirty ? "" : "disabled"}>💾 Save rules</button>${w.dirty ? `<span class="btr-dirty">Unsaved changes</span>` : ""}</div>
+    <table class="btr-table"><tr><th style="width:190px">When</th><th style="width:170px">is</th><th>set to Untestable</th><th></th></tr>${rules || `<tr><td colspan="4" class="meter-note">No rules yet.</td></tr>`}</table>
+    <button class="btn small" style="margin-top:8px" ${slugs.length ? "" : "disabled"} onclick="wsrEdit(d => d.push({ when: ${jsArg(slugs[0] || "")}, is: ${jsArg((F[slugs[0]]?.options || [""])[0])}, set: [] }))">+ Add rule</button>
+    <h3>Templates seen</h3>
+    <table class="btr-table"><tr><th>Template</th><th>ID</th><th>Fields</th></tr>${tpls.map(([id, t]) => `<tr><td>${esc(t.name)}</td><td class="meter-note">${esc(id)}</td><td class="meter-note">${t.fields?.length ? `${t.fields.filter(f => f.type !== "section").length} — ${esc(t.fields.filter(f => f.type !== "section").map(f => f.name).join(", "))}` : "not seen on a ticket yet"}</td></tr>`).join("")}</table>
+  </div>`;
+}
 function renderBookTimeHome() {
   const keys = [...CATEGORY_ORDER.filter(k => state.bookTimeCategories[k]), ...Object.keys(state.bookTimeCategories).filter(k => !CATEGORY_ORDER.includes(k))];
   const categoryCards = keys.map(key => [key, state.bookTimeCategories[key]]).map(([key, cat]) => `
