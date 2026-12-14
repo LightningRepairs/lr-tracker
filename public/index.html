@@ -1579,6 +1579,7 @@ function parseKw(k) {
   return text ? { any, text, len: text.length } : null;
 }
 const BOUNDARY = /[^a-z0-9]/;
+const SALE_RX = /(?:^|[^a-z0-9.])\d{1,4} ?(?:gb|tb)(?![a-z0-9])|(?:^|[^0-9])\d{15}(?![0-9])/;
 /** Length of the longest keyword in `kws` found in normalized text `t` (0 = none). */
 function kwScore(t, kws) {
   let best = 0;
@@ -1687,6 +1688,8 @@ function matchLine(line, rules, sheets, subs = null) {
     }
     if (best && (!rep || best.sc > rep.sc)) rep = best;   // longest keyword wins; a tie goes to the special rule
   }
+  // Selling a device isn't a service: storage size / IMEI and no repair word → ignored.
+  if (!rep && R.ignore?.deviceSales !== false && SALE_RX.test(name)) return { kind: "ignore", why: "device sale" };
   if (!model && !rep) return { kind: "none", addon };
   const sub = model?.sub || rep?.sub || null;
   return { kind: "match", sub, row: model?.row || null, col: rep?.col || null, sc: rep?.sc || 0, addon, addOnMinutes: rep?.addOnMinutes ?? null, special: rep?.special || null };
@@ -1702,7 +1705,11 @@ function bestMatch(line, rules, sheets, subs) {
   const ok = m => m.kind === "match" && m.col;
   let m = matchLine(line, rules, sheets, subs);
   if (ok(m) || m.kind === "ignore") return m;
-  if (line.desc) { const d = matchLine({ ...line, name: line.desc }, rules, sheets, subs); if (ok(d) && d.kind !== "ignore") return { ...d, viaDesc: true }; }
+  if (line.desc) {
+    const d = matchLine({ ...line, name: line.desc }, rules, sheets, subs);
+    if (d.kind === "ignore" && d.why === "device sale") return { ...d, viaDesc: true };   // "iPhone SE 2022" — description has the IMEI / 64GB
+    if (ok(d) && d.kind !== "ignore") return { ...d, viaDesc: true };
+  }
   if (subs) {
     for (const l of line.desc ? [line, { ...line, name: line.desc }] : [line]) {
       const x = matchLine(l, rules, sheets, null);
@@ -3844,7 +3851,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-114";
+const APP_BUILD = "52-115";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4303,7 +4310,7 @@ function renderAdminRs() {
 /* ---------- ⚡ Auto book time: keyword rules (Admin → Book Time Database → Auto-select rules) ---------- */
 // Edits go into a draft; nothing changes on tickets until Save. "Recent tickets" runs the DRAFT over real invoices.
 const BTR_TABS = [["recent", "Recent tickets"], ["try", "Try a ticket"], ["models", "Devices"], ["repairs", "Repairs"], ["specials", "Special rules"], ["ignore", "Ignore, add-on & labor"]];
-const BTR_LBL = { full: "Model + repair", rep: "Repair (model from the ticket)", pcb: "Profit labor — counts only on its own, by profit", dflt: "Default add-on (profit if it's the only line)", lab: "Labor — counts nothing", ign: "Ignored — 0" };
+const BTR_LBL = { full: "Model + repair", rep: "Repair (model from the ticket)", pcb: "Profit labor — counts only on its own, by profit", dflt: "Default add-on (profit if it's the only line)", lab: "Labor — counts nothing", ign: "Ignored — 0", sale: "Device sale — not a service, 0" };
 function BTR() {
   const b = (state.btr ||= { tab: "recent", sub: "phone", filt: "all", q: "", tryIssue: "Phone", tryText: "", preview: null, loading: false, days: 14, draft: null, dirty: false, resetArm: false });
   if (!b.draft) { b.draft = JSON.parse(JSON.stringify(state.btRules || {})); b.dirty = false; }
@@ -4327,13 +4334,13 @@ function btrRun(lines, ctx, rules) {
   return BTM.ticketFromLines(lines, rules, btrSheets(), ctx, (s, r, c) => g(s)?.data?.[r]?.[c], (s, r, c) => g(s)?.addOnData?.[r]?.[c], (s, r) => g(s)?.data?.[r]?.["Misc Repair"]);
 }
 function btrStatus(x) {
-  if (x.m.kind === "ignore") return "ign";
+  if (x.m.kind === "ignore") return x.m.why === "device sale" ? "sale" : "ign";
   if (x.kind === "pcb") return "pcb";
   if (x.kind === "plain") return "lab";
   if (x.m.col) return x.m.row || x.row ? "full" : "rep";
   return x.labor ? "lab" : "dflt";
 }
-const btrPill = s => `<span class="btr-pill btr-${s}" title="${esc(BTR_LBL[s])}">${{ full: "Match", rep: "Repair", pcb: "Profit", dflt: "Default", lab: "Labor 0", ign: "Ignored" }[s]}</span>`;
+const btrPill = s => `<span class="btr-pill btr-${s === "sale" ? "ign" : s}" title="${esc(BTR_LBL[s])}">${{ full: "Match", rep: "Repair", pcb: "Profit", dflt: "Default", lab: "Labor 0", ign: "Ignored", sale: "Device sale" }[s]}</span>`;
 const btrList = a => (a || []).join(", ");
 const btrParse = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
 function btrDirty() { const b = BTR(); b.dirty = true; b.resetArm = false; render(); }
@@ -4450,6 +4457,8 @@ function btrIgnore() {
   const d = BTR().draft; d.ignore ||= {}; d.labor ||= {};
   const row = (id, label, path, v) => `<tr><th>${label}</th><td><input id="${id}" type="text" class="btr-kw" value="${esc(btrList(v))}" onchange="btrSet(${JSON.stringify(path).replace(/"/g, "'")}, btrParse(this.value))"></td></tr>`;
   return BTR_HELP + `<h3>Ignore</h3><div class="btr-help">Ignored lines count 0 and don't feed the profit fallback: sales, accessories, fees, coupons, deposits, partner jobs.</div>
+    <label class="btr-row"><input type="checkbox" ${d.ignore.deviceSales !== false ? "checked" : ""} onchange="btrSet(['ignore','deviceSales'], this.checked)">
+      <span><b>Ignore device sales</b> — a line with a storage size (64GB, 1TB) or an IMEI and no repair word, e.g. "iPhone SE 2022 - BLACK - 3579… - 64GB", "LENOVO LAPTOP 256GB, 8GB". "256GB SSD" still counts.</span></label>
     <table class="btr-table btr-kv">${row("btr-ic", "RS category contains", ["ignore", "categories"], d.ignore.categories)}${row("btr-in", "Name contains", ["ignore", "names"], d.ignore.names)}</table>
     <h3>Add-on keywords</h3><div class="btr-help">A line whose name has one of these is an add-on — never the main repair unless it's the only one ("ADD-ON:", "ZSU").</div>
     <table class="btr-table btr-kv">${row("btr-ak", "Name contains", ["addonKeywords"], d.addonKeywords)}</table>
