@@ -339,6 +339,8 @@
   }
   .topbar .tab.active { color: var(--topbar-text); border-bottom-color: var(--tab-active); }
   .topbar .tab:hover { color: var(--topbar-text); }
+  a.tab { display: inline-flex; align-items: center; text-decoration: none; box-sizing: border-box; }
+  a.admin-menu-item, a.booktime-category-btn, a.app-tile { text-decoration: none; color: inherit; }
   .who { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--topbar-text); }
   .who .logout-btn { color: var(--topbar-text); }
   .who .avatar { width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; }
@@ -711,6 +713,9 @@
   .ws-opts { display: flex; flex-wrap: wrap; gap: 5px; }
   .ws-opt { border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
   .ws-opt.on { background: var(--brand-navy); color: #fff; border-color: var(--brand-navy); } .ws-opt.on.auto { background: #6a3fc0; border-color: #6a3fc0; }
+  .ws-select { width: 100%; max-width: 420px; font: inherit; font-size: 13px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-muted); }
+  .ws-select.on { color: var(--text-primary); border-color: var(--brand-navy); font-weight: 600; }
+  .ws-select.auto { border-color: #6a3fc0; background: #f6f1fd; color: #3b2475; }
   .ws-odd { font-size: 12px; color: #a87400; } .ws-textin { width: 100%; font: inherit; font-size: 13px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
   .ws-foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--grid); font-size: 13px; }
   .ws-add { display: flex; gap: 8px; margin-top: 10px; } .ws-add select { font: inherit; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
@@ -2429,8 +2434,8 @@ function renderApp() {
   if (state.publicMode) return `
     <div class="topbar">
       <div class="tabs">
-        <button class="tab ${state.tab==='apps'?'active':''}" onclick="setTab('apps')">LR Apps</button>
-        <button class="tab ${state.tab==='settings'?'active':''}" onclick="setTab('settings')">Settings</button>
+        <a class="tab ${state.tab==='apps'?'active':''}" href="#/apps" onclick="return navClick(event, () => setTab('apps'))">LR Apps</a>
+        <a class="tab ${state.tab==='settings'?'active':''}" href="#/settings" onclick="return navClick(event, () => setTab('settings'))">Settings</a>
       </div>
       <div class="who"><span class="pos-badge">🌐 Public access</span><button class="btn ghost small logout-btn" onclick="logout()">Log out</button></div>
     </div>
@@ -2441,12 +2446,12 @@ function renderApp() {
   return `
     <div class="topbar">
       <div class="tabs">
-        <button class="tab ${state.tab==='day'?'active':''}" onclick="setTab('day')">My Day</button>
-        <button class="tab ${state.tab==='team'?'active':''}" onclick="setTab('team')">Team</button>
-        <button class="tab ${state.tab==='apps'?'active':''}" onclick="setTab('apps')">LR Apps</button>
-        <button class="tab ${state.tab==='settings'?'active':''}" onclick="setTab('settings')">Settings</button>
-        ${isAdmin ? `<button class="tab ${state.tab==='reports'?'active':''}" onclick="setTab('reports')">Reports</button>` : ""}
-        ${isAdmin ? `<button class="tab ${state.tab==='admin'?'active':''}" onclick="setTab('admin')">Admin Console</button>` : ""}
+        <a class="tab ${state.tab==='day'?'active':''}" href="#/day" onclick="return navClick(event, () => setTab('day'))">My Day</a>
+        <a class="tab ${state.tab==='team'?'active':''}" href="#/team" onclick="return navClick(event, () => setTab('team'))">Team</a>
+        <a class="tab ${state.tab==='apps'?'active':''}" href="#/apps" onclick="return navClick(event, () => setTab('apps'))">LR Apps</a>
+        <a class="tab ${state.tab==='settings'?'active':''}" href="#/settings" onclick="return navClick(event, () => setTab('settings'))">Settings</a>
+        ${isAdmin ? `<a class="tab ${state.tab==='reports'?'active':''}" href="#/reports" onclick="return navClick(event, () => setTab('reports'))">Reports</a>` : ""}
+        ${isAdmin ? `<a class="tab ${state.tab==='admin'?'active':''}" href="#/admin" onclick="return navClick(event, () => setTab('admin'))">Admin Console</a>` : ""}
       </div>
       <div class="who">
         ${isAdmin ? renderBell() : ""}
@@ -2478,6 +2483,11 @@ function renderApp() {
     ${state.ws ? renderWorksheetModal() : ""}
     ${state.statusAsk ? renderStatusAsk() : ""}
   `;
+}
+// Links (tabs, admin sections, LR Apps…): a plain click stays in this page; middle / Ctrl / ⌘ / Shift-click opens a new tab.
+function navClick(e, fn) {
+  if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return true;
+  e.preventDefault(); fn(); return false;
 }
 function setTab(t) {
   state.tab = t;
@@ -2886,7 +2896,13 @@ function renderDiagnosisRow(t) {
 /* ---------- 📋 Ticket worksheets (RepairShopr) ---------- */
 // Read / add / fill / mark complete. Every pick saves to RepairShopr right away, as the signed-in tech.
 // Rules (Admin Console → Worksheets): "When No Power is YES → these fields get their Untestable option".
-const WS_UNTESTABLE = /untestable|un-testable|can.?t test|cannot test|not testable|n\/a/i;
+// "⚠️ UNTESTABLE" (any spacing / case). "⚠️UN-TESTABLE" (with the dash) is deliberately NOT matched.
+const wsNorm = o => String(o || "").replace(/[\uFE0F\s]/g, "").toUpperCase();
+const WS_UNTESTABLE = { test: o => wsNorm(o).startsWith("⚠UNTESTABLE") };
+// Built-in rule: Power (or PSU/Power) answered "❌ FAIL…" → every field BELOW it on that worksheet gets its
+// ⚠️ UNTESTABLE option (fields without one are skipped). Changing Power back clears what it filled.
+const wsIsPower = f => /^(psu\s*\/\s*)?power$/i.test(String(f.name || "").trim()) || ["power", "psu_power"].includes(f.slug);
+const wsIsFail = v => wsNorm(v).startsWith("❌FAIL");
 function wsS() { return state.ws; }
 async function openWorksheets(ticketId, ev) {
   if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -2905,6 +2921,15 @@ function wsPlan(wsId, slug, value) {
   const list = wsS().data.worksheets, rules = wsS().data.rules || [];
   const items = new Map(), put = (w, s, v, auto) => { const it = items.get(w.id) || { wsId: w.id, answers: {}, auto: [] }; it.answers[s] = v; if (auto) it.auto.push(s); items.set(w.id, it); };
   const src = list.find(w => w.id === wsId); put(src, slug, value, false);
+  const pf = src.fields.find(f => f.slug === slug);
+  if (pf && wsIsPower(pf)) {
+    const below = src.fields.slice(src.fields.indexOf(pf) + 1), on = wsIsFail(value);
+    for (const f of below) {
+      const u = wsUntestable(f); if (!u) continue;
+      if (on && (!f.value || f.auto)) put(src, f.slug, u, true);
+      else if (!on && f.auto && f.value === u) put(src, f.slug, "", false);
+    }
+  }
   for (const r of rules) {
     if (r.when !== slug) continue;
     const on = value === r.is;
@@ -2935,7 +2960,8 @@ async function wsSave(items, msg) {
 function wsPick(wsId, slug, value) {
   const w = wsS().data.worksheets.find(x => x.id === wsId), f = w?.fields.find(x => x.slug === slug);
   if (!f) return;
-  const items = wsPlan(wsId, slug, f.value === value ? "" : value);   // clicking the picked option again clears it
+  if ((f.value || "") === (value || "")) return;
+  const items = wsPlan(wsId, slug, value || "");   // "" = un-select
   const extra = items.reduce((n, it) => n + Object.keys(it.answers).length, 0) - 1;
   wsSave(items, extra > 0 ? `Saved · ${extra} more field${extra === 1 ? "" : "s"} set by a rule` : null);
 }
@@ -2983,8 +3009,11 @@ function renderWorksheetModal() {
           : `<div class="ws-field"><div class="ws-name">${esc(f.name)}</div>
              <div class="ws-opts">${f.type === "text_field"
                ? `<input id="ws-t-${w.id}-${esc(f.slug)}" type="text" class="ws-textin" value="${esc(f.value || "")}" placeholder="Type, then Enter" onkeydown="if(event.key==='Enter')this.blur()" onblur="wsText(${w.id}, ${jsArg(f.slug)}, this)">`
-               : f.options.map(o => `<button type="button" class="ws-opt ${f.value === o ? "on" : ""} ${f.value === o && f.auto ? "auto" : ""}" ${s.busy ? "disabled" : ""} onclick="wsPick(${w.id}, ${jsArg(f.slug)}, ${jsArg(o)})">${esc(o)}</button>`).join("")
-                 + (f.value && !f.options.includes(f.value) ? `<span class="ws-odd" title="This answer isn't one of the options">${esc(f.value)}</span>` : "")}</div>
+               : `<select id="ws-s-${w.id}-${esc(f.slug)}" class="ws-select ${f.value ? "on" : ""} ${f.value && f.auto ? "auto" : ""}" ${s.busy ? "disabled" : ""} onchange="wsPick(${w.id}, ${jsArg(f.slug)}, this.value); this.blur()">
+                   <option value="" ${f.value ? "" : "selected"}>— not answered —</option>
+                   ${f.options.map(o => `<option value="${esc(o)}" ${f.value === o ? "selected" : ""}>${esc(o)}</option>`).join("")}
+                   ${f.value && !f.options.includes(f.value) ? `<option value="${esc(f.value)}" selected>${esc(f.value)} (not an option)</option>` : ""}
+                 </select>`}</div>
              <div class="ws-who">${f.value ? `${f.auto ? '<span class="ws-pill auto">⚡ auto</span> ' : ""}${esc(f.filledBy || "")}` : ""}</div></div>`).join("")}
           <div class="ws-foot">
             <label><input type="checkbox" ${w.complete ? "checked" : ""} ${s.busy ? "disabled" : ""} onchange="wsComplete(${w.id}, this.checked)"> Mark complete</label>
@@ -4023,14 +4052,14 @@ const ADMIN_APPS = [
   { key: "consult",  icon: "⏱", label: "Consult Timer",   desc: "Which RepairShopr products consults bill", group: "Service Tools" },
 ];
 const adminMenuItems = list => list.map(it => `
-          <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
+          <a class="admin-menu-item" href="#/admin/${it.key}" onclick="return navClick(event, () => openAdminSection('${it.key}'))">
             <span class="admin-menu-icon">${it.icon}</span>
             <span class="admin-menu-text">
               <span class="admin-menu-label">${it.plat ? cleanerTitle(it.plat) : it.label}</span>
               <span class="admin-menu-desc">${it.desc}</span>
             </span>
             <span class="admin-menu-chevron">&rsaquo;</span>
-          </button>`).join("");
+          </a>`).join("");
 async function loadPublicAccess() { try { state.pubAccess = await api("/admin/public-access"); } catch (e) { showToast(e.message, "error"); } render(); }
 async function savePublicPin(off) {
   const pin = (state.pubPinDraft || "").trim();
@@ -4067,21 +4096,21 @@ function renderAdminMenu() {
       <h2>Admin Console</h2>
       <div class="admin-menu">
         ${ADMIN_MENU.map(it => `
-          <button class="admin-menu-item" onclick="openAdminSection('${it.key}')">
+          <a class="admin-menu-item" href="#/admin/${it.key}" onclick="return navClick(event, () => openAdminSection('${it.key}'))">
             <span class="admin-menu-icon">${it.icon}</span>
             <span class="admin-menu-text">
               <span class="admin-menu-label">${it.plat ? cleanerTitle(it.plat) : it.label}</span>
               <span class="admin-menu-desc">${it.desc}</span>
             </span>
             <span class="admin-menu-chevron">&rsaquo;</span>
-          </button>
+          </a>
         `).join("")}
       </div>
       <div class="meter-note" style="margin-top:12px;text-align:right">Tracker update ${APP_BUILD}</div>
     </div>
   `;
 }
-const APP_BUILD = "52-118";
+const APP_BUILD = "52-119";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4811,6 +4840,7 @@ function renderAdminWorksheets() {
   return `<div class="panel">${backCrumb()}<h2>📋 Worksheets</h2>
     <div class="meter-note">Fill worksheets from the 📋 button on any ticket. RepairShopr has no list of worksheet templates, so the app learns each one (its fields and options) the first time it sees it on a ticket.</div>
     <h3>Auto-fill rules</h3>
+    <div class="btr-help"><b>Built in:</b> when <b>Power</b> or <b>PSU/Power</b> is answered with anything starting "❌ FAIL", every field <b>below it</b> on that worksheet gets its "⚠️ UNTESTABLE" option (fields without one are skipped; "⚠️UN-TESTABLE" with a dash is left alone). Changing Power back clears them.</div>
     <div class="meter-note" style="margin-bottom:6px">When a field gets an answer, the fields you tick get their "Untestable" option — on every worksheet on that ticket, only where nobody answered by hand. Changing the answer back clears them again.</div>
     <div class="btr-bar"><button class="btn small primary" onclick="wsrSave()" ${w.dirty ? "" : "disabled"}>💾 Save rules</button>${w.dirty ? `<span class="btr-dirty">Unsaved changes</span>` : ""}</div>
     <table class="btr-table"><tr><th style="width:190px">When</th><th style="width:170px">is</th><th>set to Untestable</th><th></th></tr>${rules || `<tr><td colspan="4" class="meter-note">No rules yet.</td></tr>`}</table>
@@ -4822,10 +4852,10 @@ function renderAdminWorksheets() {
 function renderBookTimeHome() {
   const keys = [...CATEGORY_ORDER.filter(k => state.bookTimeCategories[k]), ...Object.keys(state.bookTimeCategories).filter(k => !CATEGORY_ORDER.includes(k))];
   const categoryCards = keys.map(key => [key, state.bookTimeCategories[key]]).map(([key, cat]) => `
-    <button class="booktime-category-btn" onclick="openBookTimeCategory(${jsArg(key)})">
+    <a class="booktime-category-btn" href="#/admin/booktime/${esc(key)}" onclick="return navClick(event, () => openBookTimeCategory(${jsArg(key)}))">
       <span class="booktime-category-label">${esc(cat.label)}</span>
       <span class="booktime-category-count">${Object.keys(cat.subtypes).length} sub-types &rarr;</span>
-    </button>
+    </a>
   `).join("");
   return `
     <div class="panel">
@@ -7420,10 +7450,11 @@ function renderApps() {
   if (app) return `<div class="breadcrumb"><button class="btn ghost small" onclick="closeApp()">&larr; LR Apps</button></div>${app.render()}`;
   const tile = a => {
     const ok = appOk(a);
-    return `<button type="button" class="app-tile ${ok ? "" : "locked"}" ${ok ? `onclick="openApp('${a.key}')"` : "disabled"} title="${esc(ok ? (a.plat ? cleanerName(a.plat) : a.name) : a.locked)}">
-      <span class="app-icon-wrap"><span class="app-icon" style="background:${a.color}">${a.icon}</span>${ok ? "" : `<span class="app-lock">🔒</span>`}</span>
-      <span class="app-name">${a.plat ? cleanerTitle(a.plat) : esc(a.name)}</span>
-    </button>`;
+    const inner = `<span class="app-icon-wrap"><span class="app-icon" style="background:${a.color}">${a.icon}</span>${ok ? "" : `<span class="app-lock">🔒</span>`}</span>
+      <span class="app-name">${a.plat ? cleanerTitle(a.plat) : esc(a.name)}</span>`;
+    const title = esc(ok ? (a.plat ? cleanerName(a.plat) : a.name) : a.locked);
+    return ok ? `<a class="app-tile" href="#/apps/${a.key}" onclick="return navClick(event, () => openApp('${a.key}'))" title="${title}">${inner}</a>`
+              : `<button type="button" class="app-tile locked" disabled title="${title}">${inner}</button>`;
   };
   const PLAT_ORDER = { android: 0, ios: 1 };
   const byName = (x, y) => x.name.localeCompare(y.name) || (PLAT_ORDER[x.plat] ?? 0) - (PLAT_ORDER[y.plat] ?? 0);
