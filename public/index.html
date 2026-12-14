@@ -2935,7 +2935,7 @@ function renderDay() {
 /* ----- ⏳ My Day: your "Awaiting Client" tickets due today or tomorrow (or already overdue), above your queue.
    Starts open the first time you come in each day, and always before 10:05 AM; after that it remembers if you
    collapsed it (per person, on this computer). ----- */
-const isAwaitingClient = t => /awaiting\s*client/i.test(t.status || "");
+const isAwaitingClient = t => /(awaiting|waiting\s+on)\s*(client|customer)/i.test(t.status || "");   // RS: "Waiting On Customer"
 function awaitingClientDue(userId) {
   return ticketsFor(userId).filter(t => { const n = daysUntil(t.dueDay); return isAwaitingClient(t) && n != null && n <= 1; })
     .sort((a, b) => (daysUntil(a.dueDay) - daysUntil(b.dueDay)) || compareQueue(a, b));
@@ -2958,12 +2958,21 @@ function acdToggle() {
 }
 function renderAwaitingClientDue() {
   const list = awaitingClientDue(state.me);
-  if (!list.length) return "";
-  const open = acdIsOpen();
+  // Always shown. With nothing due it starts collapsed (opening it says so, for this visit only).
+  const open = list.length ? acdIsOpen() : !!state.acdEmptyOpen;
+  const toggle = list.length ? "acdToggle()" : "state.acdEmptyOpen = !state.acdEmptyOpen; render()";
+  let empty = "";
+  if (!list.length && open) {
+    const mine = ticketsFor(state.me).filter(isAwaitingClient);
+    const later = mine.filter(t => t.dueDay).length, noDue = mine.length - later;
+    empty = `<div class="acd-list"><div class="meter-note">Nothing in Awaiting Client is due today or tomorrow.${mine.length
+      ? ` You have ${mine.length} other Awaiting Client ticket${mine.length === 1 ? "" : "s"}${later ? ` — ${later} due later` : ""}${noDue ? `${later ? "," : " —"} ${noDue} with no due date` : ""}.`
+      : " No tickets assigned to you are in Awaiting Client."}</div></div>`;
+  }
   return `<div class="panel acd-panel ${open ? "open" : ""}">
-    <button type="button" class="acd-head" onclick="acdToggle()" aria-expanded="${open}"><span class="acd-caret">${open ? "▾" : "▸"}</span>
+    <button type="button" class="acd-head" onclick="${toggle}" aria-expanded="${open}"><span class="acd-caret">${open ? "▾" : "▸"}</span>
       <h2>⏳ Awaiting Client — due today / tomorrow</h2><span class="acd-count">${list.length}</span></button>
-    ${open ? `<div class="acd-list">${list.map(t => `<div class="acd-row">${ticketCell(t)}${statusPill(t)}<div class="queue-due">${renderDueCell(t)}</div></div>`).join("")}</div>` : ""}
+    ${open && list.length ? `<div class="acd-list">${list.map(t => `<div class="acd-row">${ticketCell(t)}${statusPill(t)}<div class="queue-due">${renderDueCell(t)}</div></div>`).join("")}</div>` : empty}
   </div>`;
 }
 function tableHead(lastLabel) {
@@ -3855,7 +3864,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-116";
+const APP_BUILD = "52-117";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
