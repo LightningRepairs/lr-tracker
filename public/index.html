@@ -677,7 +677,7 @@
   .bt-io label.btn.disabled { opacity: .5; pointer-events: none; }
   .oh-table td { padding: 5px 10px 5px 0; vertical-align: middle; }
   .oh-table td:nth-child(2) { display: flex; align-items: center; gap: 8px; }
-  .oh-time { width: 124px; }
+  .oh-time { width: 118px; }
   .oh-table tr.oh-today td:first-child b::after { content: " (today)"; font-weight: 400; color: var(--text-muted); font-size: 12px; }
   .bt-addsub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
   .booktime-stacked-heading .bt-del { font-size: 12px; }
@@ -3508,7 +3508,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-109";
+const APP_BUILD = "52-110";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3829,12 +3829,20 @@ function hoursCopy() {
   const week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, { ...((oh.week || {})[d] || (d === 0 ? { closed: true } : { start: "10:00", end: "18:00" })) }]));
   return { week, special: JSON.parse(JSON.stringify(oh.special || {})) };
 }
+// Plain dropdowns (15-minute steps), not the browser's time picker: picking a time is one click, saved right away,
+// and nothing half-typed can reset it.
+const OH_TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+const ohTimeLabel = t => { const [h, m] = t.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+function ohSelect(id, value, open, onchange) {
+  const opts = OH_TIMES.includes(value) ? OH_TIMES : [...OH_TIMES, value].sort();
+  return `<select id="${id}" class="admin-input oh-time" ${open ? "" : "disabled"} onchange="${onchange}; this.blur()">${opts.map(t => `<option value="${t}" ${t === value ? "selected" : ""}>${ohTimeLabel(t)}</option>`).join("")}</select>`;
+}
 function hoursRow(d, id, onchange) {
   const open = !d.closed;
   return `<label class="role-check"><input type="checkbox" id="${id}-open" ${open ? "checked" : ""} onchange="${onchange}"> Open</label>
-    <input id="${id}-start" type="time" class="admin-input oh-time" value="${esc(d.start || "10:00")}" ${open ? "" : "disabled"} onchange="${onchange}">
+    ${ohSelect(id + "-start", d.start || "10:00", open, onchange)}
     <span class="meter-note">to</span>
-    <input id="${id}-end" type="time" class="admin-input oh-time" value="${esc(d.end || "18:00")}" ${open ? "" : "disabled"} onchange="${onchange}">`;
+    ${ohSelect(id + "-end", d.end || "18:00", open, onchange)}`;
 }
 function readHoursRow(id) {
   if (!document.getElementById(id + "-open").checked) return { closed: true };
