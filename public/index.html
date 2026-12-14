@@ -1692,6 +1692,26 @@ function matchLine(line, rules, sheets, subs = null) {
   return { kind: "match", sub, row: model?.row || null, col: rep?.col || null, sc: rep?.sc || 0, addon, addOnMinutes: rep?.addOnMinutes ?? null, special: rep?.special || null };
 }
 
+/**
+ * matchLine, plus two second chances when the line's short title gives no repair:
+ *   1. the line's description (line.desc), e.g. "Windows laptop hinge repair - using rivets…";
+ *   2. outside the Issue Type's sheets — only when the line names BOTH a model and a repair there
+ *      ("Laptop Rivet Repair" on a ticket whose Issue Type says something else).
+ */
+function bestMatch(line, rules, sheets, subs) {
+  const ok = m => m.kind === "match" && m.col;
+  let m = matchLine(line, rules, sheets, subs);
+  if (ok(m) || m.kind === "ignore") return m;
+  if (line.desc) { const d = matchLine({ ...line, name: line.desc }, rules, sheets, subs); if (ok(d) && d.kind !== "ignore") return { ...d, viaDesc: true }; }
+  if (subs) {
+    for (const l of line.desc ? [line, { ...line, name: line.desc }] : [line]) {
+      const x = matchLine(l, rules, sheets, null);
+      if (ok(x) && x.row) return { ...x, outsideIssueType: true };
+    }
+  }
+  return m;
+}
+
 /** Is this invoice line a labor SKU? (catalog products only — bundles never are) */
 function isLaborLine(line, rules) {
   if (line.bundle) return false;
@@ -1726,7 +1746,7 @@ function laborKind(line, rules, m = null) {
  */
 function ticketFromLines(lines, rules, sheets, ctx, cell, addOnCell, per100) {
   const R = rules || {};
-  const items = (lines || []).map(l => { const m = matchLine(l, R, sheets, ctx?.subs || null); return { line: l, m, labor: isLaborLine(l, R), kind: laborKind(l, R, m) }; });
+  const items = (lines || []).map(l => { const m = bestMatch(l, R, sheets, ctx?.subs || null); return { line: l, m, labor: isLaborLine(l, R), kind: laborKind(l, R, m) }; });
   const counted = items.filter(x => x.m.kind !== "ignore");
   const sheet = sub => sheets.find(s => s.sub === sub);
   const rowFor = sub => counted.find(x => x.m.sub === sub && x.m.row)?.m.row || (ctx?.sub === sub ? ctx?.row : null)
@@ -1754,10 +1774,13 @@ function ticketFromLines(lines, rules, sheets, ctx, cell, addOnCell, per100) {
   }
   const list = [...reps.values()];
   if (!list.length) {
-    // Profit fallback: unrecognized parts / bundles and PCB labor. Any other labor SKU on its own is not a repair.
-    const pool = counted.filter(x => x.kind === "pcb" || !x.labor);
-    for (const x of counted) if (!pool.includes(x)) x.note = "labor SKU on its own — not a repair";
-    if (!pool.length) return { method: "none", minutes: 0, items };
+    // Profit fallback, on the WHOLE invoice (every line that isn't ignored) — but only when something besides plain
+    // labor is on it (a part, a bundle, PCB labor). Plain labor SKUs on their own are not a repair.
+    if (!counted.some(x => x.kind === "pcb" || !x.labor)) {
+      for (const x of counted) x.note = "labor SKU on its own — not a repair";
+      return { method: "none", minutes: 0, items };
+    }
+    const pool = counted;
     const cost = pool.reduce((s, x) => s + (+x.line.cost || 0) * (+x.line.qty || 1), 0);
     const profit = pool.reduce((s, x) => s + price(x), 0) - cost;
     const sub = counted.find(x => x.m.sub && (!ctx?.subs || ctx.subs.includes(x.m.sub)))?.m.sub || ctx?.sub || ctx?.subs?.[0] || null;
@@ -3821,7 +3844,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-113";
+const APP_BUILD = "52-114";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4298,7 +4321,7 @@ function btrCtx(issueType, sub, row) {
   if (row) { ctx.sub = subOk(mapped, sub) ? sub : mapped.subtype; ctx.row = row; }
   return ctx;
 }
-const btrLine = l => ({ name: l.item || l.name || "", category: l.category || "", price: +l.price || 0, cost: +l.cost || 0, qty: +l.qty || 1, bundle: !!l.bundle, labor: !!l.labor });
+const btrLine = l => ({ name: l.item || l.name || "", desc: l.item && l.name !== l.item ? l.name || "" : "", category: l.category || "", price: +l.price || 0, cost: +l.cost || 0, qty: +l.qty || 1, bundle: !!l.bundle, labor: !!l.labor });
 function btrRun(lines, ctx, rules) {
   const g = s => btrGrid(s);
   return BTM.ticketFromLines(lines, rules, btrSheets(), ctx, (s, r, c) => g(s)?.data?.[r]?.[c], (s, r, c) => g(s)?.addOnData?.[r]?.[c], (s, r) => g(s)?.data?.[r]?.["Misc Repair"]);
@@ -4327,6 +4350,15 @@ async function btrLoadPreview(days) {
   try { b.preview = await api(`/admin/booktime-preview?days=${b.days}`); }
   catch (e) { showToast(e.message, "error"); }
   finally { b.loading = false; render(); }
+}
+async function btrReread() {
+  const b = BTR(); b.rereading = true; render();
+  try {
+    let left = 1, n = 0;
+    for (let k = 0; k < 6 && left; k++) { const r = await api("/admin/booktime-reread", { days: b.days }); n += r.fetched; left = r.left; if (!r.fetched) break; }
+    showToast(`Re-read ${n} invoice${n === 1 ? "" : "s"}${left ? ` — ${left} to go, click again` : ""}`, "success");
+  } catch (e) { showToast(e.message, "error"); }
+  b.rereading = false; await btrLoadPreview();
 }
 async function btrSave() {
   const b = BTR();
@@ -4429,7 +4461,7 @@ function btrIgnore() {
 }
 function btrResultTable(r) {
   return `<table class="btr-table btr-res"><tr><th>Invoice line</th><th></th><th>Model</th><th>Repair</th><th>Counts as</th><th>Min</th></tr>${r.items.map(x => `<tr>
-    <td>${esc(x.line.name)} ${x.line.bundle ? '<span class="btr-tag">bundle</span>' : ""}${x.labor ? '<span class="btr-tag">labor</span>' : ""}<div class="btr-cat">${esc(x.line.category || "")} ${x.line.price ? "$" + (+x.line.price).toFixed(2) + (x.line.qty > 1 ? " × " + x.line.qty : "") : ""}</div></td>
+    <td>${esc(x.line.name)} ${x.line.bundle ? '<span class="btr-tag">bundle</span>' : ""}${x.labor ? '<span class="btr-tag">labor</span>' : ""}${x.m.viaDesc ? '<span class="btr-tag">read from description</span>' : ""}${x.m.outsideIssueType ? '<span class="btr-tag">outside the Issue Type</span>' : ""}${x.line.desc ? `<div class="btr-cat">${esc(x.line.desc.slice(0, 140))}</div>` : ""}<div class="btr-cat">${esc(x.line.category || "")} ${x.line.price ? "$" + (+x.line.price).toFixed(2) + (x.line.qty > 1 ? " × " + x.line.qty : "") : ""}</div></td>
     <td>${btrPill(btrStatus(x))}</td><td>${esc(x.row || x.m.row || "")}</td><td>${esc(x.col || x.m.col || x.defCol || "")}</td>
     <td><b>${esc(x.role || "")}</b>${x.note ? `<div class="btr-cat">${esc(x.note)}</div>` : ""}</td><td>${x.minutes ?? ""}</td></tr>`).join("")}</table>`;
 }
@@ -4450,6 +4482,10 @@ function btrRecent() {
     (including unsaved changes). <b>Tech's pick</b> is what someone chose by hand — that's what the ticket uses. Click a ticket to see each line.</div>`;
   if (b.loading && !p) return head + `<div class="meter-note">Loading…</div>`;
   if (!p) return head;
+  // Lines saved before 113 have no short title / category yet (the long description shows instead) — offer to re-read them.
+  const stale = new Set(p.tickets.filter(t => t.lines.some(l => !l.item)).map(t => t.id)).size;
+  const reread = stale ? `<div class="btr-row"><span class="btr-dirty">⏳ ${stale} ticket${stale === 1 ? "" : "s"} still have the old copy of their invoice (description instead of the item name — they'll grade wrong).</span>
+    <button class="btn small" onclick="btrReread()" ${b.rereading ? "disabled" : ""}>${b.rereading ? "Re-reading…" : "↻ Re-read them now"}</button></div>` : "";
   const rows = p.tickets.map(t => {
     const r = btrRun(t.lines.map(btrLine), btrCtx(t.issueType, t.deviceSubtype, t.deviceRow), b.draft);
     const manual = btrManual(t);
@@ -4460,10 +4496,10 @@ function btrRecent() {
   const shown = rows.filter(x => b.filt === "all" || x.kind === b.filt || (b.filt === "differs" && x.differs));
   const chips = [["all", "All"], ["match", "Matched"], ["profit", "Profit fallback"], ["zero", "0 min"], ["differs", "≠ tech's pick"]]
     .map(([k, l]) => `<button class="${b.filt === k ? "on" : ""}" onclick="BTR().filt='${k}';render()">${l} <b>${cnt(k)}</b></button>`).join("");
-  return head + `<div class="btr-chips">${chips}</div>` + (shown.length ? `<table class="btr-table btr-recent"><tr><th>Ticket</th><th>Type</th><th>Invoice</th><th>⚡ Auto</th><th>Tech's pick</th></tr>
+  return head + reread + `<div class="btr-chips">${chips}</div>` + (shown.length ? `<table class="btr-table btr-recent"><tr><th>Ticket</th><th>Type</th><th>Invoice</th><th>⚡ Auto</th><th>Tech's pick</th></tr>
     ${shown.map(({ t, r, manual }) => `<tr class="btr-click" onclick="BTR().open = BTR().open === ${t.id} ? null : ${t.id}; render()">
       <td>${t.num ? `<a href="${esc(rsTicketUrl(t.id))}" target="_blank" onclick="event.stopPropagation()">#${esc(t.num)}</a>` : t.id} <span class="btr-cat">${esc(t.subject || "")}</span></td>
-      <td>${esc(t.issueType || "—")}</td><td class="btr-cat">${t.lines.map(l => esc(l.item || l.name)).join("<br>")}</td>
+      <td>${esc(t.issueType || "—")}</td><td class="btr-cat">${t.lines.map(l => l.item ? esc(l.item) + (l.name && l.name !== l.item ? ` <span style="opacity:.7">— ${esc(l.name.slice(0, 60))}</span>` : "") : `⏳ ${esc(l.name)}`).join("<br>")}</td>
       <td>${btrSummary(r)}${r.main ? `<div class="btr-cat">${esc(r.main.row)} · ${esc(r.main.col)}</div>` : ""}</td>
       <td>${manual != null ? `${manual}m <div class="btr-cat">${esc(t.deviceRow)} · ${esc(t.repairType)}${t.addons.length ? " + " + esc(t.addons.join(", ")) : ""}</div>` : '<span class="btr-cat">—</span>'}</td></tr>
       ${BTR().open === t.id ? `<tr><td colspan="5">${btrResultTable(r)}</td></tr>` : ""}`).join("")}</table>` : `<div class="meter-note">No invoices here.</div>`);

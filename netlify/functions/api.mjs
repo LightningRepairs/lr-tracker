@@ -25,7 +25,7 @@ import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, se
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
 import { rulesOf, cleanRules, autoBookMap, autoBookFor } from "../../lib/autobook.mjs";
 import { DEFAULT_BT_RULES } from "../../lib/btrules-default.mjs";
-import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
+import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice, rereadInvoices } from "../../lib/reports.mjs";
 import { getAutoSettings, cleanAutoSettings, webhookInfo, setWebhook, sendCardReport, lastAutoRun, sendReportNow, discordReady, pingWebhook, getSendMessage, setSendMessage } from "../../lib/ccauto.mjs";
 import { syncCardSales, syncPastDay, cardSalesFor, valorDiagnose, previousBusinessDay, cardToday, valorConfigured, valorReaders, namedReaders, ValorError } from "../../lib/valor.mjs";
 
@@ -165,6 +165,7 @@ export default async (req, context) => {
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
           case "/admin/booktime-rules":     return json(await saveBtRules(body));
+          case "/admin/booktime-reread":    return json(await btReread(body));
           case "/admin/eligible-statuses":  return json(await setSetting("diagnosis_eligible_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/person":             return json(await upsertPerson(me, body));
@@ -1271,6 +1272,15 @@ async function saveBtRules(b) {
   try { rules = cleanRules(b?.rules); } catch (e) { throw new HttpError(400, e.message); }
   await setSetting("book_time_rules", rules);
   return { ok: true, rules, custom: true };
+}
+/** Invoices saved before 113 have no short title (item) yet — re-read up to 15 of them in the chosen window now. */
+async function btReread(b) {
+  const sql = db();
+  const days = Math.max(1, Math.min(60, Number(b?.days) || 14));
+  const rows = await sql`select distinct invoice_id from invoice_lines where item is null and ticket_id is not null and day >= current_date - ${days}::int limit 15`;
+  const r = await rereadInvoices(rows.map(x => Number(x.invoice_id)));
+  const [{ n }] = await sql`select count(distinct invoice_id)::int as n from invoice_lines where item is null and ticket_id is not null and day >= current_date - ${days}::int`;
+  return { ...r, left: n };
 }
 /** Recent tickets with invoice lines — the admin page runs the (draft) rules over them in the browser. */
 async function btPreview(params) {
