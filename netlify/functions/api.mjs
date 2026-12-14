@@ -1277,10 +1277,12 @@ async function saveBtRules(b) {
 async function btReread(b) {
   const sql = db();
   const days = Math.max(1, Math.min(60, Number(b?.days) || 14));
-  const rows = await sql`select distinct invoice_id from invoice_lines where item is null and ticket_id is not null and day >= current_date - ${days}::int limit 15`;
+  // Same tickets the Recent list shows: any ticket with a line in the window (its older lines too).
+  const stale = () => sql`select distinct invoice_id from invoice_lines where coalesce(item, '') = '' and not deposit
+                          and ticket_id in (select distinct ticket_id from invoice_lines where ticket_id is not null and day >= current_date - ${days}::int)`;
+  const rows = (await stale()).slice(0, 15);
   const r = await rereadInvoices(rows.map(x => Number(x.invoice_id)));
-  const [{ n }] = await sql`select count(distinct invoice_id)::int as n from invoice_lines where item is null and ticket_id is not null and day >= current_date - ${days}::int`;
-  return { ...r, left: n };
+  return { ...r, left: (await stale()).length };
 }
 /** Recent tickets with invoice lines — the admin page runs the (draft) rules over them in the browser. */
 async function btPreview(params) {
@@ -1444,6 +1446,19 @@ async function undoBookTimeImport() {
 }
 
 // Add/remove a model (row) or repair type (column) in one Book Time Database sub-type.
+/** A renamed model / repair type keeps its auto book time keywords (saved rules only — the starting rules match by name). */
+async function renameInBtRules(tx, sub, kind, old, label) {
+  const [r] = await tx`select value from settings where key = 'book_time_rules' for update`;
+  const R = r?.value; if (!R) return;
+  const move = (o, a, b) => { if (o && a in o && !(b in o)) { o[b] = o[a]; delete o[a]; } };
+  if (kind === "row") move(R.models?.[sub], old, label);
+  else {
+    move(R.repairs?.[sub], old, label);
+    if (R.defaults?.[sub] === old) R.defaults[sub] = label;
+    for (const sp of R.specials || []) if (sp.sub === sub && sp.repair === old) sp.repair = label;
+  }
+  await tx`update settings set value = ${tx.json(R)} where key = 'book_time_rules'`;
+}
 async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
   return db().begin(async tx => {
     const [r] = await tx`select value from settings where key = 'book_times' for update`;
@@ -1520,6 +1535,7 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
       if (label !== old && g.columns.some(x => x.toLowerCase() === label.toLowerCase() && x !== old)) throw new HttpError(400, `"${label}" already exists`);
       if (label !== old) {
         g.columns[index] = label;
+        await renameInBtRules(tx, sub, "col", old, label);
         for (const r of Object.values(g.data || {})) if (old in r) { r[label] = r[old]; delete r[old]; }
         for (const r of Object.values(g.addOnData || {})) if (old in r) { r[label] = r[old]; delete r[old]; }
         const inSheet = (issueType, ts) => { const d = effectiveDevice(issueType, ts); return d.category === cat && d.subtype === sub; };
@@ -1548,6 +1564,7 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
         g.rows[index] = label;
         g.data[label] = g.data[old] || {}; delete g.data[old];
         if (g.addOnData?.[old]) { g.addOnData[label] = g.addOnData[old]; delete g.addOnData[old]; }
+        await renameInBtRules(tx, sub, "row", old, label);
         await tx`update ticket_state set device_row = ${label} where device_category = ${cat} and device_subtype = ${sub} and device_row = ${old}`;
         const refs = await tx`select id, issue_type, subtype from refurbs where model = ${old}`;
         const mine = refs.filter(x => { const m = ISSUE_TYPE_TO_DEVICE[x.issue_type]; if (!m || m.category !== cat) return false;

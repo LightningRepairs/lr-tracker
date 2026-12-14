@@ -1680,8 +1680,9 @@ function matchLine(line, rules, sheets, subs = null) {
   {
     let best = null;
     for (const sub of repairSubs) {
-      for (const [col, kws] of Object.entries(R.repairs?.[sub] || {})) {
-        if (!sheetBy[sub].columns.includes(col)) continue;
+      for (const [key, kws] of Object.entries(R.repairs?.[sub] || {})) {
+        const col = findCol(sheetBy[sub].columns, key);   // word order doesn't matter: "Cleaning Lvl 2" = "Lvl 2 Cleaning"
+        if (!col) continue;
         const sc = kwScore(name, kws);
         if (sc && (!best || sc > best.sc)) best = { sc, col, sub };
       }
@@ -1705,9 +1706,12 @@ function bestMatch(line, rules, sheets, subs) {
   const ok = m => m.kind === "match" && m.col;
   let m = matchLine(line, rules, sheets, subs);
   if (ok(m) || m.kind === "ignore") return m;
+  // (an item name that already found a repair never gets ignored because of words in its description)
   if (line.desc) {
     const d = matchLine({ ...line, name: line.desc }, rules, sheets, subs);
-    if (d.kind === "ignore" && d.why === "device sale") return { ...d, viaDesc: true };   // "iPhone SE 2022" — description has the IMEI / 64GB
+    // Item says nothing ("PartOrder-2049363") and the description is a device sale or an accessory ("Revvl 7 Tempered
+    // glass", "iPhone SE 2022 - … - 64GB") → ignored: we count repairs, not sales.
+    if (d.kind === "ignore") return { ...d, viaDesc: true };
     if (ok(d) && d.kind !== "ignore") return { ...d, viaDesc: true };
   }
   if (subs) {
@@ -1759,7 +1763,7 @@ function ticketFromLines(lines, rules, sheets, ctx, cell, addOnCell, per100) {
   const rowFor = sub => counted.find(x => x.m.sub === sub && x.m.row)?.m.row || (ctx?.sub === sub ? ctx?.row : null)
     || (sheet(sub)?.rows.length === 1 ? sheet(sub).rows[0] : null);
   const price = x => (+x.line.price || 0) * (+x.line.qty || 1);
-  const defCol = sub => { const c = R.defaults?.[sub]; return c && sheet(sub)?.columns.includes(c) ? c : null; };
+  const defCol = sub => findCol(sheet(sub)?.columns, R.defaults?.[sub]);
 
   // 1. Specific repairs: a repair keyword / special rule hit, with a book time in that cell.
   const reps = new Map();
@@ -3851,7 +3855,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-115";
+const APP_BUILD = "52-116";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4362,8 +4366,14 @@ async function btrReread() {
   const b = BTR(); b.rereading = true; render();
   try {
     let left = 1, n = 0;
-    for (let k = 0; k < 6 && left; k++) { const r = await api("/admin/booktime-reread", { days: b.days }); n += r.fetched; left = r.left; if (!r.fetched) break; }
-    showToast(`Re-read ${n} invoice${n === 1 ? "" : "s"}${left ? ` — ${left} to go, click again` : ""}`, "success");
+    let gone = 0, errors = [];
+    for (let k = 0; k < 6 && left; k++) {
+      const r = await api("/admin/booktime-reread", { days: b.days });
+      n += r.fetched; gone += r.gone || 0; left = r.left; errors = r.errors || [];
+      if (!r.fetched && !r.gone) break;
+    }
+    b.rereadErrors = errors;
+    showToast(`Re-read ${n} invoice${n === 1 ? "" : "s"}${gone ? `, ${gone} deleted in RepairShopr (removed here)` : ""}${errors.length ? ` — ${errors.length} couldn't be read (see above the list)` : left ? ` — ${left} to go, click again` : ""}`, errors.length ? "error" : "success");
   } catch (e) { showToast(e.message, "error"); }
   b.rereading = false; await btrLoadPreview();
 }
@@ -4494,7 +4504,8 @@ function btrRecent() {
   // Lines saved before 113 have no short title / category yet (the long description shows instead) — offer to re-read them.
   const stale = new Set(p.tickets.filter(t => t.lines.some(l => !l.item)).map(t => t.id)).size;
   const reread = stale ? `<div class="btr-row"><span class="btr-dirty">⏳ ${stale} ticket${stale === 1 ? "" : "s"} still have the old copy of their invoice (description instead of the item name — they'll grade wrong).</span>
-    <button class="btn small" onclick="btrReread()" ${b.rereading ? "disabled" : ""}>${b.rereading ? "Re-reading…" : "↻ Re-read them now"}</button></div>` : "";
+    <button class="btn small" onclick="btrReread()" ${b.rereading ? "disabled" : ""}>${b.rereading ? "Re-reading…" : "↻ Re-read them now"}</button></div>
+    ${(b.rereadErrors || []).length ? `<div class="btr-help">RepairShopr wouldn't give these back: ${b.rereadErrors.map(e => `invoice ${esc(e.invoiceId)} — ${esc(e.error)}`).join("<br>")}</div>` : ""}` : "";
   const rows = p.tickets.map(t => {
     const r = btrRun(t.lines.map(btrLine), btrCtx(t.issueType, t.deviceSubtype, t.deviceRow), b.draft);
     const manual = btrManual(t);
