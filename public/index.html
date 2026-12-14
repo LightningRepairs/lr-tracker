@@ -678,6 +678,9 @@
   .oh-table td { padding: 5px 10px 5px 0; vertical-align: middle; }
   .oh-table td:nth-child(2) { display: flex; align-items: center; gap: 8px; }
   .oh-time { width: 118px; }
+  .oh-times { display: inline-flex; align-items: center; gap: 8px; }
+  .oh-times.off { opacity: .4; }
+  .oh-closed.on { background: var(--surface-2); }
   .oh-table tr.oh-today td:first-child b::after { content: " (today)"; font-weight: 400; color: var(--text-muted); font-size: 12px; }
   .bt-addsub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--grid); }
   .booktime-stacked-heading .bt-del { font-size: 12px; }
@@ -3508,7 +3511,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-110";
+const APP_BUILD = "52-111";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3839,13 +3842,13 @@ function ohSelect(id, value, open, onchange) {
 }
 function hoursRow(d, id, onchange) {
   const open = !d.closed;
-  return `<label class="role-check"><input type="checkbox" id="${id}-open" ${open ? "checked" : ""} onchange="${onchange}"> Open</label>
-    ${ohSelect(id + "-start", d.start || "10:00", open, onchange)}
+  return `<label class="role-check oh-closed ${open ? "" : "on"}"><input type="checkbox" id="${id}-closed" ${open ? "" : "checked"} onchange="${onchange}"> Closed</label>
+    <span class="oh-times ${open ? "" : "off"}">${ohSelect(id + "-start", d.start || "10:00", open, onchange)}
     <span class="meter-note">to</span>
-    ${ohSelect(id + "-end", d.end || "18:00", open, onchange)}`;
+    ${ohSelect(id + "-end", d.end || "18:00", open, onchange)}</span>`;
 }
 function readHoursRow(id) {
-  if (!document.getElementById(id + "-open").checked) return { closed: true };
+  if (document.getElementById(id + "-closed").checked) return { closed: true };
   return { start: document.getElementById(id + "-start").value || "10:00", end: document.getElementById(id + "-end").value || "18:00" };
 }
 function renderAdminHours() {
@@ -3892,7 +3895,9 @@ function addSpecialDay() {
   const h = hoursCopy();
   if (h.special[key]) { showToast("That one is already on the list", "error"); return; }
   const wd = new Date(date + "T12:00:00Z").getUTCDay();
-  h.special[key] = { closed: true };   // most special days are closures — tick Open to set hours instead
+  h.special[key] = { ...h.week[wd], closed: false };   // open by default (that weekday's hours) — tick Closed for a holiday
+  if (!h.special[key].start) Object.assign(h.special[key], { start: "10:00", end: "18:00" });
+  delete h.special[key].closed;
   state.ohSpecialDraft = {};
   mutate("/admin/open-hours", h, () => { state.openHours = h; });
 }
