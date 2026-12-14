@@ -1350,8 +1350,8 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
   return db().begin(async tx => {
     const [r] = await tx`select value from settings where key = 'book_times' for update`;
     const bt = r?.value || {};
-    const label = String(name ?? "").trim().slice(0, 60);
-    // Sub-types (sections like Phone / Tablet / Watch): add one, rename one, remove an added one.
+    const label = Array.isArray(name) ? "" : String(name ?? "").trim().slice(0, 60);
+    // Sub-types (sections like Phone / Tablet / Watch): add one, rename one, remove an added one, re-order them.
     if (op === "addSub") {
       const c = bt?.[cat];
       if (!c) throw new HttpError(400, "Unknown category");
@@ -1363,9 +1363,24 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
       const first = Object.values(c.subtypes)[0];
       const columns = first ? [...first.columns] : ["Diagnostics", "Misc Repair"];
       if (!columns.includes("Misc Repair")) columns.splice(columns[0] === "Diagnostics" ? 1 : 0, 0, "Misc Repair");
+      // Keep an explicit section order (the database doesn't keep key order), new section at the bottom.
+      const BUILTIN = { mobile: ["phone", "tablet", "watch"], computer: ["moduleLaptops", "desktop", "allInOne"], gaming: ["handheld", "console", "controller"], misc: ["misc"] }[cat] || [];
+      if (!Array.isArray(c.order)) c.order = [...BUILTIN.filter(k => c.subtypes[k]), ...Object.keys(c.subtypes).filter(k => !BUILTIN.includes(k))];
+      c.order = c.order.filter(k => c.subtypes[k]);
       c.subtypes[key] = { label, rows: [], columns, data: {}, addOnData: {} };
+      c.order.push(key);
       await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
       return { ok: true, key };
+    }
+    if (op === "orderSubs") {
+      // Section order on the page (and in exports): the full list of section keys, top to bottom.
+      const c = bt?.[cat];
+      if (!c) throw new HttpError(400, "Unknown category");
+      const keys = Object.keys(c.subtypes), want = (Array.isArray(name) ? name : []).map(String);
+      if (want.length !== keys.length || !keys.every(k => want.includes(k))) throw new HttpError(400, "Section list doesn't match — reload and try again");
+      c.order = want;
+      await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;
+      return { ok: true };
     }
     const g = bt?.[cat]?.subtypes?.[sub];
     if (!g) throw new HttpError(400, "Unknown category/sub-type");
@@ -1379,6 +1394,7 @@ async function editBookTimeStructure({ cat, sub, op, name, index, to }) {
     if (op === "delSub") {
       if (!/^c_/.test(sub)) throw new HttpError(400, "Only sections you added can be removed");
       delete bt[cat].subtypes[sub];
+      if (Array.isArray(bt[cat].order)) bt[cat].order = bt[cat].order.filter(k => k !== sub);
       await tx`update ticket_state set device_subtype = null, device_row = null, repair_type = null, addons = '[]' where device_subtype = ${sub}`;
       await tx`update refurbs set subtype = null, model = null where subtype = ${sub} and state = 'open'`;
       await tx`update settings set value = ${tx.json(bt)} where key = 'book_times'`;

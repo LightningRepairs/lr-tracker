@@ -1459,7 +1459,12 @@ function buildTicket(t) {
 // Category comes from RepairShopr's Issue Type; the picked model can switch to an "alt" sub-type, or to a
 // sub-type added in the Book Time Database (keys start "c_" — offered for every Issue Type in that category).
 const subOk = (mapped, k) => !!k && (k === mapped.subtype || (mapped.alt || []).includes(k) || /^c_/.test(k));
-const subKeysFor = (mapped, cat) => (mapped && cat ? [mapped.subtype, ...(mapped.alt || []), ...Object.keys(cat.subtypes).filter(k => /^c_/.test(k))].filter(k => cat.subtypes[k]) : []);
+const subKeysFor = (mapped, cat) => {
+  if (!mapped || !cat) return [];
+  const pos = k => { const i = (cat.order || []).indexOf(k); return i < 0 ? 999 : i; };   // added sections in page order
+  const added = Object.keys(cat.subtypes).filter(k => /^c_/.test(k)).sort((a, b) => pos(a) - pos(b));
+  return [mapped.subtype, ...(mapped.alt || []), ...added].filter(k => cat.subtypes[k]);
+};
 function resolveDevice(t) {
   const mapped = t.issueType ? ISSUE_TYPE_TO_DEVICE[t.issueType] : null;
   if (!mapped) { t.deviceCategory = null; t.deviceSubtype = null; return; }
@@ -3425,7 +3430,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-104";
+const APP_BUILD = "52-105";
 function backCrumb() {
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
   return `<div class="breadcrumb"><button class="btn ghost small" onclick="backToAdminHome()">&larr; Admin Console</button></div>`;
@@ -3836,7 +3841,7 @@ function btSheets() {   // [{cat, sub, g}] in page order
   const out = [];
   for (const cat of [...CATEGORY_ORDER.filter(k => state.bookTimeCategories[k]), ...Object.keys(state.bookTimeCategories).filter(k => !CATEGORY_ORDER.includes(k))]) {
     const c = state.bookTimeCategories[cat];
-    for (const sub of [...(STACK_ORDER_BY_CATEGORY[cat] || []).filter(k => c.subtypes[k]), ...Object.keys(c.subtypes).filter(k => !(STACK_ORDER_BY_CATEGORY[cat] || []).includes(k))])
+    for (const sub of subOrder(cat))
       out.push({ cat, sub, g: c.subtypes[sub] });
   }
   return out;
@@ -4030,14 +4035,13 @@ async function editBookTimeStructure(catKey, subKey, op, index) {
 function renderBookTimeCategory() {
   const catKey = state.adminCategory;
   const cat = state.bookTimeCategories[catKey];
-  const known = (STACK_ORDER_BY_CATEGORY[catKey] || []).filter(k => cat.subtypes[k]);
-  const order = [...known, ...Object.keys(cat.subtypes).filter(k => !known.includes(k))];   // added sections go last
+  const order = subOrder(catKey);
   const ca = jsArg(catKey);
-  const sections = order.map(subKey => {
+  const sections = order.map((subKey, si) => {
     const sub = cat.subtypes[subKey];
     return `
       <div class="booktime-stacked-section">
-        <h3 class="booktime-stacked-heading">${esc(sub.label)} <button class="bt-del" title="Rename this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'renameSub')">✎</button>${/^c_/.test(subKey) ? `<button class="bt-del" title="Remove this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'delSub')">✕</button>` : ""}</h3>
+        <h3 class="booktime-stacked-heading"><span class="bt-move"><button class="bt-del" title="Move this section up" ${si === 0 ? "disabled" : ""} onclick="moveBookTimeSub(${ca}, ${si}, ${si - 1})">▲</button><button class="bt-del" title="Move this section down" ${si === order.length - 1 ? "disabled" : ""} onclick="moveBookTimeSub(${ca}, ${si}, ${si + 1})">▼</button></span>${esc(sub.label)} <button class="bt-del" title="Rename this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'renameSub')">✎</button>${/^c_/.test(subKey) ? `<button class="bt-del" title="Remove this section" onclick="editBookTimeSub(${ca}, ${jsArg(subKey)}, 'delSub')">✕</button>` : ""}</h3>
         ${/^c_/.test(subKey) ? `<div class="meter-note" style="margin:-4px 0 6px">Added section — its models show up on every ${esc(cat.label.replace(/ Book Times$/, ""))} ticket's Model list.</div>` : ""}
         ${renderBookTimeGridTable(catKey, subKey, sub)}
       </div>
@@ -4062,6 +4066,20 @@ function renderBookTimeCategory() {
       </div>
     </div>
   `;
+}
+// Section order: saved order (▲▼) if there is one, else the built-in order, added sections last.
+function subOrder(catKey) {
+  const cat = state.bookTimeCategories[catKey];
+  const saved = (cat.order || []).filter(k => cat.subtypes[k]);
+  const known = [...saved, ...(STACK_ORDER_BY_CATEGORY[catKey] || []).filter(k => cat.subtypes[k] && !saved.includes(k))];
+  return [...known, ...Object.keys(cat.subtypes).filter(k => !known.includes(k))];
+}
+async function moveBookTimeSub(catKey, from, to) {
+  const order = subOrder(catKey);
+  if (to < 0 || to >= order.length) return;
+  const [k] = order.splice(from, 1); order.splice(to, 0, k);
+  const cat = state.bookTimeCategories[catKey];
+  await mutate("/admin/booktime-structure", { cat: catKey, op: "orderSubs", name: order }, () => { cat.order = order; });
 }
 // Sections (sub-types): add one, rename one, or remove one you added.
 async function editBookTimeSub(catKey, subKey, op) {
