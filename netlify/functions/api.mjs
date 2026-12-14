@@ -1272,7 +1272,9 @@ function cleanOpenHours(b) {
   const week = Object.fromEntries(NAMES.map((n, i) => [i, day(b?.week?.[i], n)]));
   const special = {};
   for (const [date, d] of Object.entries(b?.special || {}).slice(0, 100)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "Bad date");
+    // "2026-12-24" = that date only · "07-04" = every year on that date · "nth:11:4:4" = every year, 4th Thursday of
+    // November (month:weekday 0=Sun:which, -1 = last)
+    if (!/^\d{4}-\d{2}-\d{2}$|^\d{2}-\d{2}$|^nth:(1[0-2]|[1-9]):[0-6]:(-1|[1-5])$/.test(date)) throw new HttpError(400, "Bad date");
     special[date] = day(d, date);
   }
   return { week, special };

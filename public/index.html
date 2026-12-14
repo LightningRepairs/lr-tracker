@@ -1240,10 +1240,26 @@ let GOALS = {
 // Shop open hours (Admin Console → Open hours): a range (or closed) per weekday, plus special dates. Today's
 // hours drive the "on pace" ticks (book + actual, My Day + Team).
 const hmHours = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? Number(m[1]) + Number(m[2]) / 60 : null; };
+// Special days: "2026-12-24" (that date only) beats "nth:11:4:4" (every year, 4th Thursday of November; -1 = last)
+// beats "07-04" (every year on Jul 4) beats the weekly hours.
+function nthKeys(day) {
+  const d = new Date(day + "T12:00:00Z"), m = d.getUTCMonth() + 1, wd = d.getUTCDay(), n = Math.ceil(d.getUTCDate() / 7);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 7)).getUTCMonth() !== d.getUTCMonth();
+  return [`nth:${m}:${wd}:${n}`, ...(last ? [`nth:${m}:${wd}:-1`] : [])];
+}
 function hoursOn(day) {
-  const oh = state.openHours || {};
-  const wd = new Date((day || state.today) + "T12:00:00Z").getUTCDay();
-  return (oh.special || {})[day || state.today] || (oh.week || {})[wd] || (wd === 0 ? { closed: true } : { start: "10:00", end: "18:00" });
+  day = day || state.today;
+  const oh = state.openHours || {}, sp = oh.special || {};
+  const wd = new Date(day + "T12:00:00Z").getUTCDay();
+  return sp[day] || nthKeys(day).map(k => sp[k]).find(Boolean) || sp[day.slice(5)] || (oh.week || {})[wd] || (wd === 0 ? { closed: true } : { start: "10:00", end: "18:00" });
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const ORD = { 1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", "-1": "last" };
+function specialLabel(k) {
+  if (/^\d{4}-/.test(k)) return `${shortDay(k)}/${k.slice(2, 4)} <span class="meter-note">only this year</span>`;
+  if (/^\d{2}-\d{2}$/.test(k)) return `Every ${MONTHS[+k.slice(0, 2) - 1].slice(0, 3)} ${+k.slice(3)}`;
+  const [, m, wd, n] = k.split(":");
+  return `Every ${ORD[n]} ${DAY_NAMES[+wd]} of ${MONTHS[+m - 1]}`;
 }
 const todayHours = () => hoursOn(state.today);
 const openStart = () => hmHours(todayHours().start) ?? 10, openEnd = () => hmHours(todayHours().end) ?? 18;
@@ -3492,7 +3508,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-108";
+const APP_BUILD = "52-109";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3827,8 +3843,13 @@ function readHoursRow(id) {
 function renderAdminHours() {
   const h = hoursCopy();
   const order = [1, 2, 3, 4, 5, 6, 0];   // Monday first
-  const special = Object.keys(h.special).sort();
+  const kind = k => (/^\d{4}-/.test(k) ? 2 : 1);   // yearly ones first, then this-year-only dates
+  const special = Object.keys(h.special).sort((a, b) => kind(a) - kind(b) || a.localeCompare(b));
   const sd = state.ohSpecialDraft || {};
+  const repeatOpts = sd.date ? (() => {
+    const [k1, k2] = nthKeys(sd.date), mmdd = sd.date.slice(5);
+    return [[mmdd, specialLabel(mmdd) + " (same date every year)"], [k1, specialLabel(k1)], ...(k2 ? [[k2, specialLabel(k2)]] : []), [sd.date, "Only on " + shortDay(sd.date) + ", " + sd.date.slice(0, 4)]];
+  })() : [];
   return `${backCrumb()}
     <div class="panel">
       <h2>🕙 Open hours</h2>
@@ -3838,10 +3859,11 @@ function renderAdminHours() {
       </tbody></table>
       <h3 style="margin:18px 0 6px">Special days</h3>
       <div class="meter-note" style="margin-bottom:8px">Holidays, early closes, events — these beat the weekly hours on that date.</div>
-      ${special.length ? `<table class="oh-table"><tbody>${special.map(date => `<tr><td><b>${esc(shortDay(date))}</b> <span class="meter-note">${esc(date)}</span></td><td>${hoursRow(h.special[date], "ohs-" + date, "saveOpenHours()")}</td>
+      ${special.length ? `<table class="oh-table"><tbody>${special.map(date => `<tr><td><b>${specialLabel(date)}</b></td><td>${hoursRow(h.special[date], "ohs-" + date.replace(/:/g, "_"), "saveOpenHours()")}</td>
         <td><button class="bt-del" title="Remove this special day" onclick="removeSpecialDay(${jsArg(date)})">✕</button></td></tr>`).join("")}</tbody></table>` : ""}
       <div class="safe-add" style="margin-top:8px">
-        <input id="ohs-new-date" type="date" class="admin-input" value="${esc(sd.date || "")}" onchange="state.ohSpecialDraft = { ...(state.ohSpecialDraft || {}), date: this.value }">
+        <input id="ohs-new-date" type="date" class="admin-input" value="${esc(sd.date || "")}" onchange="state.ohSpecialDraft = { date: this.value, repeat: null }; render()">
+        ${sd.date ? `<select id="ohs-repeat" class="admin-input" onchange="state.ohSpecialDraft.repeat = this.value">${repeatOpts.map(([v, l], i) => `<option value="${esc(v)}" ${(sd.repeat || repeatOpts[0][0]) === v ? "selected" : ""}>${l.replace(/<[^>]+>/g, "")}</option>`).join("")}</select>` : ""}
         <button class="btn small" onclick="addSpecialDay()">+ Add special day</button>
       </div>
       <div class="meter-note" style="margin-top:10px">Today: ${esc(openLabel())}</div>
@@ -3850,18 +3872,19 @@ function renderAdminHours() {
 function saveOpenHours() {
   const h = hoursCopy();
   for (const d of [0, 1, 2, 3, 4, 5, 6]) h.week[d] = readHoursRow("oh-" + d);
-  for (const date of Object.keys(h.special)) h.special[date] = readHoursRow("ohs-" + date);
-  const bad = [...Object.entries(h.week).map(([d, x]) => [DAY_NAMES[d], x]), ...Object.entries(h.special)].find(([, x]) => !x.closed && x.end <= x.start);
+  for (const date of Object.keys(h.special)) h.special[date] = readHoursRow("ohs-" + date.replace(/:/g, "_"));
+  const bad = [...Object.entries(h.week).map(([d, x]) => [DAY_NAMES[d], x]), ...Object.entries(h.special).map(([k, x]) => [specialLabel(k).replace(/<[^>]+>/g, ""), x])].find(([, x]) => !x.closed && x.end <= x.start);
   if (bad) { showToast(`${bad[0]}: closing time has to be after opening time`, "error"); render(); return; }
   mutate("/admin/open-hours", h, () => { state.openHours = h; });
 }
 function addSpecialDay() {
-  const date = (state.ohSpecialDraft || {}).date;
+  const sd = state.ohSpecialDraft || {}, date = sd.date;
   if (!date) { showToast("Pick a date first", "error"); return; }
+  const key = sd.repeat || date.slice(5);   // default: same date every year
   const h = hoursCopy();
-  if (h.special[date]) { showToast("That date is already on the list", "error"); return; }
+  if (h.special[key]) { showToast("That one is already on the list", "error"); return; }
   const wd = new Date(date + "T12:00:00Z").getUTCDay();
-  h.special[date] = { ...h.week[wd] };   // starts as that weekday's normal hours — change from there
+  h.special[key] = { closed: true };   // most special days are closures — tick Open to set hours instead
   state.ohSpecialDraft = {};
   mutate("/admin/open-hours", h, () => { state.openHours = h; });
 }
