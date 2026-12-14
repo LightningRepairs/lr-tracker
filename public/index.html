@@ -660,7 +660,36 @@
   .refurb-label .ticket-num { font-size: 11px; color: var(--text-muted); }
   .refurb-label .ticket-subject { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .refurb-input { width: 100%; font: inherit; font-size: 12.5px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-primary); }
+
+  /* ⚡ auto book time rules */
+  .btr-bar { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  .btr-dirty { font-size: 12px; color: #c98a00; }
+  .btr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--grid); margin: 6px 0 12px; flex-wrap: wrap; }
+  .btr-tabs button { border: 0; background: none; padding: 8px 12px; font: inherit; color: var(--text-secondary); cursor: pointer; border-bottom: 2px solid transparent; }
+  .btr-tabs button.on { color: var(--text-primary); border-color: var(--accent); font-weight: 600; }
+  .btr-help { font-size: 12.5px; color: var(--text-secondary); background: var(--surface-2); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; }
+  .btr-help code { background: var(--surface); border: 1px solid var(--grid); border-radius: 4px; padding: 0 4px; }
+  .btr-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+  .btr-chips button { border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 3px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .btr-chips button.on { background: var(--brand-navy); color: #fff; border-color: var(--brand-navy); }
+  .btr-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .btr-table th, .btr-table td { text-align: left; padding: 5px 7px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  .btr-table th { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+  .btr-kv th { width: 190px; }
+  .btr input[type=text], .btr input[type=number], .btr select, .btr textarea { font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; background: var(--surface); color: var(--text-primary); }
+  .btr input.btr-kw { width: 100%; min-width: 260px; }
+  .btr input.btr-num { width: 92px; }
+  .btr-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+  .btr-cat { font-size: 11.5px; color: var(--text-muted); }
+  .btr-tag { font-size: 10.5px; border-radius: 4px; padding: 0 5px; background: var(--surface-2); color: var(--text-secondary); margin-left: 3px; }
+  .btr-pill { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .btr-full { background: #e3f5ea; color: #1f9d55; } .btr-rep { background: #e6f1fa; color: var(--book); } .btr-pcb { background: #efe7fb; color: #6a3fc0; }
+  .btr-dflt { background: #fff4d6; color: #a87400; } .btr-lab, .btr-ign { background: var(--surface-2); color: var(--text-muted); }
+  .btr-try { width: 100%; min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace !important; font-size: 12.5px !important; }
+  .btr-total { font-size: 22px; font-weight: 700; color: var(--book); margin: 8px 0; }
+  .btr-click { cursor: pointer; } .btr-click:hover { background: var(--surface-2); }
   .addon-line { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .auto-book { grid-column: 1 / -1; font-size: 12px; color: var(--book); background: color-mix(in srgb, var(--book) 10%, transparent); border-radius: 6px; padding: 3px 8px; cursor: help; }
   .addon-line .addon-select { width: 150px; flex: none; padding: 2px 6px; font-size: 12px; }
   .device-badges { grid-column: 2 / -1; display: flex; gap: 4px; align-items: center; min-width: 0; }
   .device-badges .diag-badge { overflow: hidden; text-overflow: ellipsis; }
@@ -1481,6 +1510,7 @@ function applyServerState(d) {
   state.diagnosisEligibleStatuses = d.settings.diagnosisEligibleStatuses || [];
   state.diagMinRepairTotal = d.settings.diagMinRepairTotal ?? 119;
   state.openHours = d.settings.openHours || null;
+  state.btRules = d.settings.btRules || null; state.btRulesCustom = !!d.settings.btRulesCustom;
   state.manualTimeNote = !!d.settings.manualTimeNote;
   state.showMoney = d.settings.showMoney !== false;
   state.showTeamBook = d.settings.showTeamBook === true;
@@ -1530,6 +1560,253 @@ function resolveDevice(t) {
 }
 
 /* ============ book-time math (mirrors lib/booktime.mjs) ============ */
+/* BTM:START — ⚡ auto book time matcher: a copy of lib/btmatch.mjs (keep the two in sync) */
+const BTM = (() => {
+// Auto book time: match RepairShopr invoice lines to a book-time cell (sheet → model row → repair column).
+// Pure functions, no I/O. The same code runs in public/index.html (admin preview) — keep the two in sync.
+//
+// Keyword syntax (case-insensitive; "-" and "_" count as spaces):
+//   word       matches at the START of a word   ("port" hits "Port", "Ports", not "Support")
+//   *word      matches ANYWHERE                 ("*oled" hits "IP14PMOLED")
+// The LONGEST matching keyword wins, so "iphone 15 pro" beats "iphone 15", and "ip15pl" beats "ip15p".
+
+const norm = s => " " + String(s || "").toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+function parseKw(k) {
+  const raw = String(k || "").trim();
+  if (!raw) return null;
+  const any = raw.startsWith("*");
+  const text = norm(any ? raw.slice(1) : raw).trim();
+  return text ? { any, text, len: text.length } : null;
+}
+const BOUNDARY = /[^a-z0-9]/;
+/** Length of the longest keyword in `kws` found in normalized text `t` (0 = none). */
+function kwScore(t, kws) {
+  let best = 0;
+  for (const k of kws || []) {
+    const p = typeof k === "string" ? parseKw(k) : k;
+    if (!p || p.len <= best) continue;
+    let i = t.indexOf(p.text);
+    while (i >= 0) {
+      if (p.any || BOUNDARY.test(t[i - 1] || " ")) { best = p.len; break; }
+      i = t.indexOf(p.text, i + 1);
+    }
+  }
+  return best;
+}
+
+const TIER_RX = /^Tier (\d) Software$/;
+/** A sheet's column by name; word order doesn't matter ("Lvl 2 Cleaning" finds the console's "Cleaning Lvl 2"). */
+const words = c => norm(c).trim().split(" ").sort().join(" ");
+function findCol(columns, name) {
+  if (!name) return null;
+  if ((columns || []).includes(name)) return name;
+  const w = words(name);
+  return (columns || []).find(c => words(c) === w) || null;
+}
+const ALL_TIERS = [1, 2, 3, 4, 5].map(n => `Tier ${n} Software`);
+/** Software tier from a price: the tier whose price is closest, capped to the tiers that sheet has. */
+function tierByPrice(price, tierPrices, columns) {
+  const have = (columns || []).map(c => +(TIER_RX.exec(c)?.[1] || 0)).filter(Boolean);
+  if (!have.length || !(price > 0)) return null;
+  let best = 1, d = Infinity;
+  (tierPrices || []).forEach((p, i) => { const x = Math.abs(+p - price); if (x < d) { d = x; best = i + 1; } });
+  const t = Math.min(best, Math.max(...have));
+  return `Tier ${t} Software`;
+}
+
+/** Sheets: [{sub, category, label, rows:[...], columns:[...]}] — every sheet in the Book Time Database. */
+function sheetsOf(bookTimes) {
+  const out = [];
+  for (const [category, c] of Object.entries(bookTimes || {}))
+    for (const [sub, g] of Object.entries(c?.subtypes || {})) out.push({ sub, category, label: g.label || sub, rows: g.rows || [], columns: g.columns || [] });
+  return out;
+}
+
+/**
+ * Match one invoice line.
+ *   line  = {name, category, price}
+ *   subs  = sheet keys allowed by the ticket's Issue Type (null = any sheet, for the admin preview)
+ * Returns {kind:"ignore"|"match"|"none", sub, row, col, addon, addOnMinutes, why}
+ *   kind "match" may still lack row (labor lines: model comes from the ticket) or col (part with no repair keyword).
+ */
+function matchLine(line, rules, sheets, subs = null) {
+  const name = norm(line.name), cat = norm(String(line.category || "").replace(/;/g, " ; "));
+  const R = rules || {};
+  const ig = R.ignore || {};
+  const ign = kwScore(name, ig.names), igc = kwScore(cat, ig.categories);
+  if (ign || igc) return { kind: "ignore", why: ign ? "name" : "category" };
+  const addon = !!kwScore(name, R.addonKeywords || ["add on"]);   // "ADD-ON: …", "ZSU - …" = sold as an add-on
+  const allowed = s => !subs || subs.includes(s);
+  const sheetBy = Object.fromEntries((sheets || []).map(s => [s.sub, s]));
+
+  // 1. Model row. An RS-category hit locks the line to that sheet; the longest name keyword picks the row.
+  let catBest = null;
+  for (const [sub, rows] of Object.entries(R.models || {})) {
+    if (!allowed(sub) || !sheetBy[sub]) continue;
+    for (const [row, m] of Object.entries(rows || {})) {
+      if (!sheetBy[sub].rows.includes(row)) continue;
+      const sc = kwScore(cat, m.categories);
+      if (sc && (!catBest || sc > catBest.sc)) catBest = { sub, row, sc };
+    }
+  }
+  let model = null;
+  for (const [sub, rows] of Object.entries(R.models || {})) {
+    if (!allowed(sub) || !sheetBy[sub] || (catBest && sub !== catBest.sub)) continue;
+    for (const [row, m] of Object.entries(rows || {})) {
+      if (!sheetBy[sub].rows.includes(row)) continue;
+      const sc = kwScore(name, m.names);
+      if (sc && (!model || sc > model.sc)) model = { sub, row, sc };
+    }
+  }
+  if (!model && catBest) model = catBest;
+
+  // 2. Repair column — special rules and the sheet's repair keywords compete; longest keyword wins.
+  const repairSubs = model ? [model.sub] : (subs || Object.keys(sheetBy)).filter(s => sheetBy[s]);
+  let rep = null;
+  for (const sp of R.specials || []) {
+    if (sp.sub && !repairSubs.includes(sp.sub)) continue;
+    const sc = kwScore(name, sp.keywords);
+    if (!sc || (rep && sc <= rep.sc)) continue;
+    // No sheet on the rule or the line: the first allowed sheet that has that repair type.
+    const sub = sp.sub || (repairSubs.length === 1 ? repairSubs[0] : !subs ? null : (sp.repair === "@tier"
+      ? repairSubs.find(s => sheetBy[s].columns.some(c => TIER_RX.test(c))) : repairSubs.find(s => findCol(sheetBy[s].columns, sp.repair))) || null);
+    let col = sp.repair;
+    if (col === "@tier") col = tierByPrice(+line.price, R.tierPrices, sub ? sheetBy[sub].columns : ALL_TIERS);
+    if (!col) continue;
+    if (sub) { col = findCol(sheetBy[sub].columns, col); if (!col) continue; }
+    rep = { sc, col, sub, addOnMinutes: sp.addOnMinutes ?? null, special: sp.label || sp.keywords?.[0] };
+  }
+  {
+    let best = null;
+    for (const sub of repairSubs) {
+      for (const [col, kws] of Object.entries(R.repairs?.[sub] || {})) {
+        if (!sheetBy[sub].columns.includes(col)) continue;
+        const sc = kwScore(name, kws);
+        if (sc && (!best || sc > best.sc)) best = { sc, col, sub };
+      }
+    }
+    if (best && (!rep || best.sc > rep.sc)) rep = best;   // longest keyword wins; a tie goes to the special rule
+  }
+  if (!model && !rep) return { kind: "none", addon };
+  const sub = model?.sub || rep?.sub || null;
+  return { kind: "match", sub, row: model?.row || null, col: rep?.col || null, sc: rep?.sc || 0, addon, addOnMinutes: rep?.addOnMinutes ?? null, special: rep?.special || null };
+}
+
+/** Is this invoice line a labor SKU? (catalog products only — bundles never are) */
+function isLaborLine(line, rules) {
+  if (line.bundle) return false;
+  if (line.labor) return true;
+  return !!(kwScore(norm(String(line.category || "").replace(/;/g, " ; ")), rules?.labor?.categories) || kwScore(norm(line.name), rules?.labor?.names));
+}
+const blank = v => v == null || v === "" || !Number.isFinite(+v);
+/** Labor SKU kind: "pcb" = board-level labor (Soldering / PCB Repair) — never a book-time repair, its profit feeds the
+ *  fallback; "plain" = the labor half of some repair ("… Repair (Modular)", "Hardware Repair") — counts nothing, ever. */
+function laborKind(line, rules, m = null) {
+  if (!isLaborLine(line, rules)) return null;
+  const t = norm(line.name), L = rules?.labor || {};
+  const p = kwScore(t, L.profit), q = kwScore(t, L.plain);
+  // A LONGER repair keyword wins ("15 minute consult" beats "consultation"); a tie goes to profit ("soldering").
+  if (p && p >= q) return m?.col && (m.sc || 0) > p ? null : "pcb";
+  return q ? "plain" : null;
+}
+
+/**
+ * Book time for a whole ticket from its invoice lines.
+ *   lines   = [{name, category, price, cost, qty, bundle, labor}]   name = the line's short title (RS "item")
+ *   ctx     = {subs, sub, row}  — sheets allowed by the Issue Type, and the tech's picked model (if any)
+ *   cell(sub,row,col) / addOnCell(sub,row,col) / per100(sub,row) → minutes from the Book Time Database
+ *
+ * ONE full repair per invoice; everything else is an add-on:
+ *   main = a repair with NO add-on time (screens) if there is one, else the highest-priced repair.
+ *   other repairs → their add-on minutes (none set → the sheet's Default repair's add-on minutes).
+ *   unrecognized parts / bundles → the sheet's Default repair as an add-on ("catch-all").
+ *   labor SKUs with no repair keyword → nothing (the generic "hardware diagnosis & repair" SKU).
+ *   a bundle and its own part → counted once.
+ * No repair recognized at all → invoice profit × that model's Misc Repair minutes per $100.
+ */
+function ticketFromLines(lines, rules, sheets, ctx, cell, addOnCell, per100) {
+  const R = rules || {};
+  const items = (lines || []).map(l => { const m = matchLine(l, R, sheets, ctx?.subs || null); return { line: l, m, labor: isLaborLine(l, R), kind: laborKind(l, R, m) }; });
+  const counted = items.filter(x => x.m.kind !== "ignore");
+  const sheet = sub => sheets.find(s => s.sub === sub);
+  const rowFor = sub => counted.find(x => x.m.sub === sub && x.m.row)?.m.row || (ctx?.sub === sub ? ctx?.row : null)
+    || (sheet(sub)?.rows.length === 1 ? sheet(sub).rows[0] : null);
+  const price = x => (+x.line.price || 0) * (+x.line.qty || 1);
+  const defCol = sub => { const c = R.defaults?.[sub]; return c && sheet(sub)?.columns.includes(c) ? c : null; };
+
+  // 1. Specific repairs: a repair keyword / special rule hit, with a book time in that cell.
+  const reps = new Map();
+  const addRep = (x, sub, col) => {
+    let row = (x.m.sub === sub && x.m.row) || rowFor(sub);
+    if (!row) { row = sheet(sub)?.rows[0]; x.note = "model assumed"; }
+    const full = row ? +cell(sub, row, col) : NaN;
+    if (!(full > 0)) { x.note = "no book time in that cell"; return; }
+    x.row = row; x.col = col;
+    const key = `${sub}|${row}|${col}`;
+    const r = { x, key, sub, row, col, full, price: price(x), flagged: x.m.addon, fixedAddOn: x.m.addOnMinutes };
+    const had = reps.get(key);
+    if (had) { (r.price > had.price ? had : r).x.note = "duplicate"; if (r.price <= had.price) return; }
+    reps.set(key, r);
+  };
+  for (const x of counted) {
+    if (x.kind || x.m.kind !== "match" || !x.m.col) continue;
+    addRep(x, x.m.sub, x.m.col);
+  }
+  const list = [...reps.values()];
+  if (!list.length) {
+    // Profit fallback: unrecognized parts / bundles and PCB labor. Any other labor SKU on its own is not a repair.
+    const pool = counted.filter(x => x.kind === "pcb" || !x.labor);
+    for (const x of counted) if (!pool.includes(x)) x.note = "labor SKU on its own — not a repair";
+    if (!pool.length) return { method: "none", minutes: 0, items };
+    const cost = pool.reduce((s, x) => s + (+x.line.cost || 0) * (+x.line.qty || 1), 0);
+    const profit = pool.reduce((s, x) => s + price(x), 0) - cost;
+    const sub = counted.find(x => x.m.sub && (!ctx?.subs || ctx.subs.includes(x.m.sub)))?.m.sub || ctx?.sub || ctx?.subs?.[0] || null;
+    const row = sub ? (rowFor(sub) || sheet(sub)?.rows[0] || null) : null;
+    const p = sub && row ? +per100(sub, row) : NaN;
+    if (!counted.length) return { method: "none", minutes: 0, items };
+    return { method: "fallback", minutes: Number.isFinite(p) && profit > 0 ? Math.round(profit * p / 100) : 0, profit, per100: Number.isFinite(p) ? p : null, sub, row, items };
+  }
+
+  // 2. The one main repair.
+  const noAddOn = r => r.fixedAddOn == null && blank(addOnCell(r.sub, r.row, r.col));
+  let pool = list.filter(r => !r.flagged && r.fixedAddOn == null); if (!pool.length) pool = list.filter(r => !r.flagged); if (!pool.length) pool = list;
+  if (pool.some(noAddOn)) pool = pool.filter(noAddOn);
+  const main = pool.reduce((a, b) => (b.price > a.price || (b.price === a.price && b.full > a.full) ? b : a));
+  const defAddOn = (sub, row) => { const c = defCol(sub); const v = c ? addOnCell(sub, row, c) : null; return blank(v) ? 0 : +v; };
+  let total = 0;
+  for (const r of list) {
+    if (r === main) { r.minutes = r.full; r.x.role = "main"; }
+    else {
+      const a = r.fixedAddOn != null ? +r.fixedAddOn : addOnCell(r.sub, r.row, r.col);
+      if (blank(a)) { r.minutes = defAddOn(r.sub, r.row); r.x.note = `no add-on time set → ${defCol(r.sub) || "0"} add-on`; }
+      else r.minutes = +a;
+      r.x.role = "add-on";
+    }
+    r.x.minutes = r.minutes; total += r.minutes;
+  }
+
+  // 3. Catch-all: unrecognized parts / bundles → the Default repair as an add-on (once per model). Labor SKUs → nothing.
+  const used = new Set(list.map(r => r.key));
+  for (const x of counted) {
+    if (x.role || x.note === "duplicate") continue;
+    if (x.kind === "pcb") { x.note = "profit labor (PCB / consult) — counts only on its own, by profit"; continue; }
+    if (x.kind === "plain") { x.note = "labor — part of the main repair"; continue; }
+    if (x.labor) { x.note = "labor SKU, no book time — not counted"; continue; }
+    const sub = x.m.sub && sheet(x.m.sub) && (!ctx?.subs || ctx.subs.includes(x.m.sub)) ? x.m.sub : main.sub;
+    const row = sub === main.sub ? (x.m.row && x.m.sub === sub ? x.m.row : main.row) : (rowFor(sub) || sheet(sub)?.rows[0]);
+    const col = defCol(sub);
+    if (!col || !row) { x.note = "no Default repair for that sheet"; continue; }
+    const key = `${sub}|${row}|${col}`;
+    if (used.has(key)) { x.note = "duplicate"; continue; }
+    used.add(key);
+    x.row = row; x.defCol = col; x.role = "add-on (default)"; x.minutes = defAddOn(sub, row); total += x.minutes;
+  }
+  return { method: "match", minutes: Math.round(total), items, main: { sub: main.sub, row: main.row, col: main.col } };
+}
+
+return { norm, kwScore, parseKw, matchLine, ticketFromLines, sheetsOf, isLaborLine, laborKind, findCol, tierByPrice };
+})();
+/* BTM:END */
 function deviceGridFor(t) {
   if (!t.deviceCategory || !t.deviceSubtype) return null;
   const cat = state.bookTimeCategories[t.deviceCategory];
@@ -1569,8 +1846,21 @@ function repairMinutesFor(t, repairType) {
 function recomputeBookedSec(t) {
   const min = t.repairType
     ? (repairMinutesFor(t, t.repairType) || 0) + (t.addons || []).reduce((a, x) => a + (x !== t.repairType ? (addOnMinutesFor(t, x) || 0) : 0), 0)
+    : t.autoBook ? t.autoBook.minutes || 0
     : (diagnosticsMinutesFor(t) || 0);
   t.bookedSec = min * 60;
+}
+// ⚡ Auto book time (from the ticket's invoice lines) in words: "Screen 25m + Battery add-on 15m".
+function autoBookText(a) {
+  if (!a) return "";
+  if (a.method === "match") return a.parts.filter(p => p.role).map(p => `${p.col}${p.role === "main" ? "" : " add-on"} ${p.minutes}m`).join(" + ");
+  if (a.method === "fallback") return `profit $${(a.profit || 0).toFixed(2)} × ${a.per100 ?? "?"} min per $100 = ${a.minutes}m`;
+  return "nothing on the invoice counts as a repair — 0m";
+}
+function autoBookTip(a) {
+  if (!a) return "";
+  const lines = a.parts.map(p => `• ${p.name}${p.ignored ? " — ignored" : p.role ? ` → ${p.col} (${p.role}) ${p.minutes}m` : p.note ? ` — ${p.note}` : ""}`).join("\n");
+  return `Auto book time from the invoice: ${a.minutes}m\n${autoBookText(a)}\n\n${lines}\n\nPick a model + repair type to override it.`;
 }
 
 /* ============ formatting ============ */
@@ -2390,6 +2680,7 @@ function bookBreakdown(t) {
     const extra = (t.addons || []).map(a => `+ ${a} add-on ${addOnMinutesFor(t, a) || 0}m`).join(" ");
     return m ? `${t.repairType} ${m}m${extra ? " " + extra : ""}` : "";
   }
+  if (t.autoBook) return `⚡ Auto: ${autoBookText(t.autoBook)}`;
   const d = diagnosticsMinutesFor(t);
   return d ? `Diagnostics ${d}m (until a repair type is picked)` : "";
 }
@@ -2434,6 +2725,7 @@ function renderDevicePicker(t, typeOnly) {
         ${repairOpts}
       </select>
       ${t.repairType ? renderAddonPicker(t) : ""}
+      ${!t.repairType && t.autoBook ? `<div class="auto-book" title="${esc(autoBookTip(t.autoBook))}">⚡ Auto ${t.autoBook.minutes}m · ${esc(autoBookText(t.autoBook))}</div>` : ""}
     </div>
   `;
 }
@@ -2785,7 +3077,8 @@ function renderCompletedRow(t, viewerId) {
   const credited = c ? Math.round((c.bookMinutes || 0) * pct / 100) : 0;
   const parts = [];
   if (c) parts.push({ cls: c.bookMinutes ? "" : "missing", text: c.bookMinutes ? `${diag ? "🔧 " : ""}${pct < 100 ? credited + "m" : fmtHM(c.bookMinutes * 60)}` : "⚠ 0m",
-    tip: c.bookMinutes ? `${t.isRefurb ? "Refurb (locked in when completed)" : "Repair: " + t.repairType} = ${c.bookMinutes}m${pct < 100 ? ` · your share ${pct}% = ${credited}m` : ""}` : "Pick the model & repair type — this ticket earns 0m until you do" });
+    tip: c.bookMinutes ? `${t.isRefurb ? "Refurb (locked in when completed)" : t.repairType ? "Repair: " + t.repairType : "⚡ Auto: " + autoBookText(t.autoBook)} = ${c.bookMinutes}m${pct < 100 ? ` · your share ${pct}% = ${credited}m` : ""}`
+      : t.autoBook ? `⚡ Auto: ${autoBookText(t.autoBook)} — pick the model & repair type to override` : "Pick the model & repair type — this ticket earns 0m until you do (or it's set automatically once it's invoiced)" });
   if (diag) parts.push({ cls: "", text: `🩺 ${diag.creditedMinutes || 0}m`, tip: `Diagnosis credit: ${diag.creditedMinutes || 0}m${diag.creditedMinutes ? "" : " (repair under $" + state.diagMinRepairTotal + ")"}` });
   const book = parts.length
     ? `<div class="tcell-book book-parts" title="${esc(parts.map(x => x.tip).join("\n"))}">${parts.map(x => `<span class="${x.cls}">${x.text}</span>`).join("")}</div>`
@@ -3458,6 +3751,7 @@ function renderAdmin() {
   if (state.adminSection === "auto") return renderAdminAuto();
   if (state.adminSection === "rs") return renderAdminRs();
   if (state.adminSection === "reports") return renderAdminReports();
+  if (state.adminSection === "btrules") return renderAdminBtRules();
   if (state.adminView === "category" && state.bookTimeCategories[state.adminCategory]) return renderBookTimeCategory();
   return renderBookTimeHome();
 }
@@ -3527,7 +3821,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-112";
+const APP_BUILD = "52-113";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -3983,6 +4277,221 @@ function renderAdminRs() {
 }
 
 /* ----- Book Time Database ----- */
+/* ---------- ⚡ Auto book time: keyword rules (Admin → Book Time Database → Auto-select rules) ---------- */
+// Edits go into a draft; nothing changes on tickets until Save. "Recent tickets" runs the DRAFT over real invoices.
+const BTR_TABS = [["recent", "Recent tickets"], ["try", "Try a ticket"], ["models", "Devices"], ["repairs", "Repairs"], ["specials", "Special rules"], ["ignore", "Ignore, add-on & labor"]];
+const BTR_LBL = { full: "Model + repair", rep: "Repair (model from the ticket)", pcb: "Profit labor — counts only on its own, by profit", dflt: "Default add-on (profit if it's the only line)", lab: "Labor — counts nothing", ign: "Ignored — 0" };
+function BTR() {
+  const b = (state.btr ||= { tab: "recent", sub: "phone", filt: "all", q: "", tryIssue: "Phone", tryText: "", preview: null, loading: false, days: 14, draft: null, dirty: false, resetArm: false });
+  if (!b.draft) { b.draft = JSON.parse(JSON.stringify(state.btRules || {})); b.dirty = false; }
+  return b;
+}
+function btrSheets() {   // [{sub, category, label, rows, columns}] for the matcher
+  return BTM.sheetsOf(state.bookTimeCategories);
+}
+function btrGrid(sub) { for (const c of Object.values(state.bookTimeCategories || {})) if (c?.subtypes?.[sub]) return c.subtypes[sub]; return null; }
+function btrCtx(issueType, sub, row) {
+  const mapped = issueType ? ISSUE_TYPE_TO_DEVICE[issueType] : null;
+  if (!mapped) return { subs: null };
+  const subs = subKeysFor(mapped, state.bookTimeCategories[mapped.category]);
+  const ctx = { subs: subs.length ? subs : null };
+  if (row) { ctx.sub = subOk(mapped, sub) ? sub : mapped.subtype; ctx.row = row; }
+  return ctx;
+}
+const btrLine = l => ({ name: l.item || l.name || "", category: l.category || "", price: +l.price || 0, cost: +l.cost || 0, qty: +l.qty || 1, bundle: !!l.bundle, labor: !!l.labor });
+function btrRun(lines, ctx, rules) {
+  const g = s => btrGrid(s);
+  return BTM.ticketFromLines(lines, rules, btrSheets(), ctx, (s, r, c) => g(s)?.data?.[r]?.[c], (s, r, c) => g(s)?.addOnData?.[r]?.[c], (s, r) => g(s)?.data?.[r]?.["Misc Repair"]);
+}
+function btrStatus(x) {
+  if (x.m.kind === "ignore") return "ign";
+  if (x.kind === "pcb") return "pcb";
+  if (x.kind === "plain") return "lab";
+  if (x.m.col) return x.m.row || x.row ? "full" : "rep";
+  return x.labor ? "lab" : "dflt";
+}
+const btrPill = s => `<span class="btr-pill btr-${s}" title="${esc(BTR_LBL[s])}">${{ full: "Match", rep: "Repair", pcb: "Profit", dflt: "Default", lab: "Labor 0", ign: "Ignored" }[s]}</span>`;
+const btrList = a => (a || []).join(", ");
+const btrParse = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
+function btrDirty() { const b = BTR(); b.dirty = true; b.resetArm = false; render(); }
+function btrSet(path, value) {   // path like ["labor","profit"]
+  const b = BTR(); let o = b.draft;
+  for (const k of path.slice(0, -1)) o = (o[k] ||= {});
+  o[path[path.length - 1]] = value;
+  btrDirty();
+}
+function btrTab(k) { const b = BTR(); b.tab = k; render(); if (k === "recent" && !b.preview && !b.loading) btrLoadPreview(); }
+async function btrLoadPreview(days) {
+  const b = BTR(); if (days) b.days = days;
+  b.loading = true; render();
+  try { b.preview = await api(`/admin/booktime-preview?days=${b.days}`); }
+  catch (e) { showToast(e.message, "error"); }
+  finally { b.loading = false; render(); }
+}
+async function btrSave() {
+  const b = BTR();
+  try {
+    const r = await api("/admin/booktime-rules", { rules: b.draft });
+    state.btRules = r.rules; state.btRulesCustom = r.custom; b.draft = JSON.parse(JSON.stringify(r.rules)); b.dirty = false;
+    showToast("Auto book time rules saved — tickets use them from now on", "success");
+    loadState();
+  } catch (e) { showToast(e.message, "error"); }
+  render();
+}
+async function btrReset() {
+  const b = BTR();
+  if (!b.resetArm) { b.resetArm = true; render(); return; }
+  try {
+    const r = await api("/admin/booktime-rules", { reset: true });
+    state.btRules = r.rules; state.btRulesCustom = false; b.draft = JSON.parse(JSON.stringify(r.rules)); b.dirty = false; b.resetArm = false;
+    showToast("Back to the starting rules", "success"); loadState();
+  } catch (e) { showToast(e.message, "error"); }
+  render();
+}
+function btrDiscard() { const b = BTR(); b.draft = JSON.parse(JSON.stringify(state.btRules || {})); b.dirty = false; b.resetArm = false; render(); }
+
+function renderAdminBtRules() {
+  const b = BTR();
+  if (b.tab === "recent" && !b.preview && !b.loading) setTimeout(btrLoadPreview, 0);
+  const body = { recent: btrRecent, try: btrTry, models: btrModels, repairs: btrRepairs, specials: btrSpecials, ignore: btrIgnore }[b.tab]();
+  return `
+    <div class="panel btr">
+      <div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('booktime')">&larr; Book Time Database</button></div>
+      <h2>⚡ Auto book time — keyword rules</h2>
+      <div class="meter-note">When nobody picks a model + repair type, a ticket's book time comes from its invoice lines, using these keywords.
+        A tech's own pick always wins. ${state.btRulesCustom ? "" : "<b>Using the starting rules</b> (not edited yet)."}</div>
+      <div class="btr-bar">
+        <button class="btn small primary" onclick="btrSave()" ${b.dirty ? "" : "disabled"}>💾 Save rules</button>
+        ${b.dirty ? `<button class="btn small ghost" onclick="btrDiscard()">Discard changes</button><span class="btr-dirty">Unsaved changes — tickets still use the saved rules</span>` : ""}
+        <span style="flex:1"></span>
+        ${state.btRulesCustom ? `<button class="btn small ${b.resetArm ? "danger-outline" : "ghost"}" onclick="btrReset()">${b.resetArm ? "Click again to reset" : "↺ Reset to starting rules"}</button>` : ""}
+      </div>
+      <div class="btr-tabs">${BTR_TABS.map(([k, l]) => `<button class="${b.tab === k ? "on" : ""}" onclick="btrTab('${k}')">${l}</button>`).join("")}</div>
+      ${body}
+    </div>`;
+}
+const BTR_HELP = `<div class="btr-help">Keywords are separated by commas; upper/lower case doesn't matter. <code>port</code> matches at the start of a word (Port, Ports — not Support). <code>*oled</code> matches anywhere, for part codes like IP14PMOLED. When several keywords match, <b>the longest one wins</b> — <code>iphone 15 pro</code> beats <code>iphone 15</code>.</div>`;
+function btrSubChips(withRows) {
+  const b = BTR();
+  return `<div class="btr-chips">${btrSheets().filter(s => !withRows || s.rows.length).map(s => `<button class="${s.sub === b.sub ? "on" : ""}" onclick="BTR().sub='${s.sub}';render()">${esc(s.label)}</button>`).join("")}</div>`;
+}
+function btrModels() {
+  const b = BTR(), s = btrSheets().find(x => x.sub === b.sub) || btrSheets().find(x => x.rows.length);
+  if (!s) return "";
+  b.sub = s.sub;
+  const r = (b.draft.models ||= {})[s.sub] || {};
+  return BTR_HELP + btrSubChips(true) + `<table class="btr-table"><tr><th>Model</th><th>Name keywords</th><th>RS category contains</th></tr>${s.rows.map((row, i) => { const m = r[row] || {}; return `<tr><td><b>${esc(row)}</b></td>
+    <td><input id="btr-mn-${i}" type="text" class="btr-kw" value="${esc(btrList(m.names))}" onchange="btrSet(['models',${jsArg(s.sub)},${jsArg(row)},'names'], btrParse(this.value))"></td>
+    <td><input id="btr-mc-${i}" type="text" value="${esc(btrList(m.categories))}" onchange="btrSet(['models',${jsArg(s.sub)},${jsArg(row)},'categories'], btrParse(this.value))"></td></tr>`; }).join("")}</table>
+    <div class="meter-note">A part whose RS category matches is locked to this device type; its name keywords then pick the model. Bundles and special-order parts have no category, so they go by name. The ticket's Issue Type limits which device types can match.</div>`;
+}
+function btrRepairs() {
+  const b = BTR(), s = btrSheets().find(x => x.sub === b.sub) || btrSheets()[0];
+  b.sub = s.sub;
+  const r = (b.draft.repairs ||= {})[s.sub] || {}, cols = s.columns.filter(c => !SPECIAL_COLS.includes(c)), def = (b.draft.defaults || {})[s.sub] || "";
+  return BTR_HELP + btrSubChips(false) + (cols.length ? `<div class="btr-row"><label><b>Default</b> (catch-all add-on)
+      <select onchange="btrSet(['defaults',${jsArg(s.sub)}], this.value || undefined)"><option value="">None</option>${cols.map(c => `<option ${c === def ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+      <span class="meter-note">Parts and bundles the keywords don't recognize count as this, as an add-on — never as the main repair.</span></div>
+    <table class="btr-table"><tr><th>Repair type</th><th>Keywords</th></tr>${cols.map((c, i) => `<tr><td><b>${esc(c)}</b></td>
+      <td><input id="btr-rk-${i}" type="text" class="btr-kw" value="${esc(btrList(r[c]))}" onchange="btrSet(['repairs',${jsArg(s.sub)},${jsArg(c)}], btrParse(this.value))"></td></tr>`).join("")}</table>`
+    : `<div class="meter-note">This sheet has no repair types.</div>`);
+}
+function btrSpecials() {
+  const b = BTR(), sp = (b.draft.specials ||= []), sheets = btrSheets();
+  const allCols = [...new Set(sheets.flatMap(x => x.columns))].filter(c => !SPECIAL_COLS.includes(c));
+  const opts = (sel, sub) => `<option value="@tier" ${sel === "@tier" ? "selected" : ""}>Software tier by price</option>` +
+    (sub ? sheets.find(x => x.sub === sub)?.columns || [] : allCols).filter(c => !SPECIAL_COLS.includes(c)).map(c => `<option ${c === sel ? "selected" : ""}>${esc(c)}</option>`).join("");
+  return `<div class="btr-help">Exceptions to the normal keywords. They compete with the repair keywords (longest keyword wins; a tie goes to the special rule).
+      <b>Worth as add-on</b> overrides the add-on minutes — e.g. the air pressure sensor is 0 next to a port repair, but a full Modular Part on its own.</div>
+    <table class="btr-table"><tr><th>Name</th><th>Keywords</th><th>Device type</th><th>Counts as</th><th>Worth as add-on</th><th></th></tr>
+    ${sp.map((x, i) => `<tr><td><input id="btr-sl-${i}" type="text" value="${esc(x.label || "")}" onchange="BTR().draft.specials[${i}].label=this.value;btrDirty()"></td>
+      <td><input id="btr-sk-${i}" type="text" class="btr-kw" value="${esc(btrList(x.keywords))}" onchange="BTR().draft.specials[${i}].keywords=btrParse(this.value);btrDirty()"></td>
+      <td><select onchange="BTR().draft.specials[${i}].sub=this.value||undefined;btrDirty()"><option value="">Any</option>${sheets.map(s => `<option value="${esc(s.sub)}" ${s.sub === x.sub ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></td>
+      <td><select onchange="BTR().draft.specials[${i}].repair=this.value;btrDirty()">${opts(x.repair, x.sub)}</select></td>
+      <td><input id="btr-sa-${i}" type="number" min="0" class="btr-num" placeholder="normal" value="${x.addOnMinutes ?? ""}" onchange="BTR().draft.specials[${i}].addOnMinutes=this.value===''?null:+this.value;btrDirty()"></td>
+      <td><button class="btn ghost small" title="Remove" onclick="BTR().draft.specials.splice(${i},1);btrDirty()">✕</button></td></tr>`).join("")}</table>
+    <button class="btn small" onclick="BTR().draft.specials.push({label:'New rule',keywords:[],repair:'@tier'});btrDirty()">+ Add special rule</button>
+    <h3>Software tier prices</h3><div class="meter-note">"Tier by price" picks the tier whose price is closest to the invoice line's price, capped at the highest tier that device type has (phones stop at Tier 4).</div>
+    <div class="btr-row">${(b.draft.tierPrices ||= []).map((p, i) => `<label>Tier ${i + 1} <input id="btr-tp-${i}" type="number" step="0.01" class="btr-num" value="${p}" onchange="BTR().draft.tierPrices[${i}]=+this.value;btrDirty()"></label>`).join("")}</div>`;
+}
+function btrIgnore() {
+  const d = BTR().draft; d.ignore ||= {}; d.labor ||= {};
+  const row = (id, label, path, v) => `<tr><th>${label}</th><td><input id="${id}" type="text" class="btr-kw" value="${esc(btrList(v))}" onchange="btrSet(${JSON.stringify(path).replace(/"/g, "'")}, btrParse(this.value))"></td></tr>`;
+  return BTR_HELP + `<h3>Ignore</h3><div class="btr-help">Ignored lines count 0 and don't feed the profit fallback: sales, accessories, fees, coupons, deposits, partner jobs.</div>
+    <table class="btr-table btr-kv">${row("btr-ic", "RS category contains", ["ignore", "categories"], d.ignore.categories)}${row("btr-in", "Name contains", ["ignore", "names"], d.ignore.names)}</table>
+    <h3>Add-on keywords</h3><div class="btr-help">A line whose name has one of these is an add-on — never the main repair unless it's the only one ("ADD-ON:", "ZSU").</div>
+    <table class="btr-table btr-kv">${row("btr-ak", "Name contains", ["addonKeywords"], d.addonKeywords)}</table>
+    <h3>Labor SKUs</h3><div class="btr-help">A labor SKU (catalog product whose RS category or name matches — bundles never are) counts only if a repair keyword recognizes it, e.g. a malware scan → software tier add-on.<br>
+      <b>Profit labor</b> (PCB / Soldering, consults other than the 15-minute one): nothing next to another repair; on its own the ticket goes by profit × Misc Repair minutes.<br>
+      <b>Plain labor</b> ("… Repair (Modular)", "Hardware Repair", "Misc Labor") is never a repair — 0, even on its own.</div>
+    <table class="btr-table btr-kv">${row("btr-lc", "RS category contains", ["labor", "categories"], d.labor.categories)}${row("btr-ln", "Name contains", ["labor", "names"], d.labor.names)}
+      ${row("btr-lp", "Profit labor (name)", ["labor", "profit"], d.labor.profit)}${row("btr-lq", "Plain labor (name)", ["labor", "plain"], d.labor.plain)}</table>`;
+}
+function btrResultTable(r) {
+  return `<table class="btr-table btr-res"><tr><th>Invoice line</th><th></th><th>Model</th><th>Repair</th><th>Counts as</th><th>Min</th></tr>${r.items.map(x => `<tr>
+    <td>${esc(x.line.name)} ${x.line.bundle ? '<span class="btr-tag">bundle</span>' : ""}${x.labor ? '<span class="btr-tag">labor</span>' : ""}<div class="btr-cat">${esc(x.line.category || "")} ${x.line.price ? "$" + (+x.line.price).toFixed(2) + (x.line.qty > 1 ? " × " + x.line.qty : "") : ""}</div></td>
+    <td>${btrPill(btrStatus(x))}</td><td>${esc(x.row || x.m.row || "")}</td><td>${esc(x.col || x.m.col || x.defCol || "")}</td>
+    <td><b>${esc(x.role || "")}</b>${x.note ? `<div class="btr-cat">${esc(x.note)}</div>` : ""}</td><td>${x.minutes ?? ""}</td></tr>`).join("")}</table>`;
+}
+function btrSummary(r) {
+  return r.method === "match" ? `${r.minutes}m` : r.method === "fallback" ? `${r.minutes}m <span class="btr-cat">profit $${(r.profit || 0).toFixed(2)} × ${r.per100 ?? "?"}/$100</span>` : `0m <span class="btr-cat">nothing counts</span>`;
+}
+function btrManual(t) {   // the tech's own pick, in minutes
+  if (!t.repairType || !t.deviceRow) return null;
+  const mapped = ISSUE_TYPE_TO_DEVICE[t.issueType]; if (!mapped) return null;
+  const g = btrGrid(subOk(mapped, t.deviceSubtype) ? t.deviceSubtype : mapped.subtype); if (!g) return null;
+  let m = +(g.data?.[t.deviceRow]?.[t.repairType] || 0);
+  for (const a of t.addons || []) if (a !== t.repairType) m += +(g.addOnData?.[t.deviceRow]?.[a] || 0);
+  return m;
+}
+function btrRecent() {
+  const b = BTR(), p = b.preview;
+  const head = `<div class="btr-help">Your real invoices from the last <select onchange="btrLoadPreview(+this.value)">${[7, 14, 30, 60].map(d => `<option ${d === b.days ? "selected" : ""}>${d}</option>`).join("")}</select> days, run through the rules on this page
+    (including unsaved changes). <b>Tech's pick</b> is what someone chose by hand — that's what the ticket uses. Click a ticket to see each line.</div>`;
+  if (b.loading && !p) return head + `<div class="meter-note">Loading…</div>`;
+  if (!p) return head;
+  const rows = p.tickets.map(t => {
+    const r = btrRun(t.lines.map(btrLine), btrCtx(t.issueType, t.deviceSubtype, t.deviceRow), b.draft);
+    const manual = btrManual(t);
+    const kind = r.method === "fallback" ? "profit" : r.minutes === 0 ? "zero" : "match";
+    return { t, r, manual, kind, differs: manual != null && manual !== r.minutes };
+  });
+  const cnt = k => rows.filter(x => k === "all" || x.kind === k || (k === "differs" && x.differs)).length;
+  const shown = rows.filter(x => b.filt === "all" || x.kind === b.filt || (b.filt === "differs" && x.differs));
+  const chips = [["all", "All"], ["match", "Matched"], ["profit", "Profit fallback"], ["zero", "0 min"], ["differs", "≠ tech's pick"]]
+    .map(([k, l]) => `<button class="${b.filt === k ? "on" : ""}" onclick="BTR().filt='${k}';render()">${l} <b>${cnt(k)}</b></button>`).join("");
+  return head + `<div class="btr-chips">${chips}</div>` + (shown.length ? `<table class="btr-table btr-recent"><tr><th>Ticket</th><th>Type</th><th>Invoice</th><th>⚡ Auto</th><th>Tech's pick</th></tr>
+    ${shown.map(({ t, r, manual }) => `<tr class="btr-click" onclick="BTR().open = BTR().open === ${t.id} ? null : ${t.id}; render()">
+      <td>${t.num ? `<a href="${esc(rsTicketUrl(t.id))}" target="_blank" onclick="event.stopPropagation()">#${esc(t.num)}</a>` : t.id} <span class="btr-cat">${esc(t.subject || "")}</span></td>
+      <td>${esc(t.issueType || "—")}</td><td class="btr-cat">${t.lines.map(l => esc(l.item || l.name)).join("<br>")}</td>
+      <td>${btrSummary(r)}${r.main ? `<div class="btr-cat">${esc(r.main.row)} · ${esc(r.main.col)}</div>` : ""}</td>
+      <td>${manual != null ? `${manual}m <div class="btr-cat">${esc(t.deviceRow)} · ${esc(t.repairType)}${t.addons.length ? " + " + esc(t.addons.join(", ")) : ""}</div>` : '<span class="btr-cat">—</span>'}</td></tr>
+      ${BTR().open === t.id ? `<tr><td colspan="5">${btrResultTable(r)}</td></tr>` : ""}`).join("")}</table>` : `<div class="meter-note">No invoices here.</div>`);
+}
+const BTR_EX = [["screen + malware scan", "Phone", "iPhone 13 Screen Repair - OLED | 199\n211 - iOS Malware Scans | 59.99 | 0 | labor"],
+  ["screen + modular labor", "Phone", "iPhone 13 Screen Repair - OLED | 199\n111 - iPhone Hardware Repair (Modular) | 60 | 0 | labor"],
+  ["port + APS", "Phone", "iPhone 16 Charging Port Repair | 129\nIP16APS | 9.99 | 5"],
+  ["soldering labor alone", "Game Console", "333 - Xbox Series Repair (Current Gen, Soldering) | 150 | 0 | labor"],
+  ["ad-hoc PS5 bundle", "Game Console", "PS5 Slim HDMI port replacement | 219.66 | 1.67"],
+  ["software", "Laptop", "223 - Windows OS reinstall | 179.99 | 0 | labor\n223 - Windows Bitlocker Decryption | 59.99 | 0 | labor"]];
+function btrTry() {
+  const b = BTR();
+  if (!b.tryText) b.tryText = BTR_EX[0][2];
+  return `<div class="btr-help">One invoice line per row: <code>name | price | cost | labor</code> (all but the name optional; write <code>labor</code> in the 4th spot for a labor SKU). Lines are treated like bundles (no category). Uses your real book times and the rules on this page.</div>
+    <div class="btr-row"><label>Issue Type <select onchange="BTR().tryIssue=this.value;render()">${RS_ISSUE_TYPES.map(k => `<option ${k === b.tryIssue ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
+      <span class="btr-cat">Try: ${BTR_EX.map(([l], i) => `<a href="#" onclick="BTR().tryIssue=BTR_EX[${i}][1];BTR().tryText=BTR_EX[${i}][2];render();return false">${esc(l)}</a>`).join(" · ")}</span></div>
+    <textarea id="btr-try" data-draft="1" class="btr-try" oninput="BTR().tryText=this.value;btrTryOut()">${esc(b.tryText)}</textarea>
+    <div id="btr-try-out">${btrTryHtml()}</div>`;
+}
+function btrTryHtml() {
+  const b = BTR();
+  const lines = b.tryText.split("\n").map(l => l.split("|").map(x => x.trim())).filter(a => a[0]).map(a => ({
+    name: a[0].replace(/^bundle\s*-\s*/i, ""), category: "", price: +a[1] || 0, cost: +a[2] || 0, qty: 1, labor: /^labor$/i.test(a[3] || ""), bundle: !/^labor$/i.test(a[3] || "") }));
+  if (!lines.length) return "";
+  const r = btrRun(lines, btrCtx(b.tryIssue), b.draft);
+  return `<div class="btr-total">${btrSummary(r)}</div>${btrResultTable(r)}`;
+}
+function btrTryOut() { const el = document.getElementById("btr-try-out"); if (el) el.innerHTML = btrTryHtml(); }
 function renderBookTimeHome() {
   const keys = [...CATEGORY_ORDER.filter(k => state.bookTimeCategories[k]), ...Object.keys(state.bookTimeCategories).filter(k => !CATEGORY_ORDER.includes(k))];
   const categoryCards = keys.map(key => [key, state.bookTimeCategories[key]]).map(([key, cat]) => `
@@ -3997,6 +4506,8 @@ function renderBookTimeHome() {
       <h2>Book Time Database</h2>
       <div class="meter-note" style="margin-bottom:10px;">Standard repair times by device type — click into a category to view/edit the grid.</div>
       <div class="booktime-entry-grid">${categoryCards}</div>
+      <div class="bt-io"><button class="btn small" onclick="openAdminSection('btrules')">⚡ Auto-select rules</button>
+        <div class="meter-note" style="flex-basis:100%">Keywords that turn invoice lines into book time automatically, when nobody picks a repair type.</div></div>
       <div class="bt-io">
         <span class="bt-io-label">Export / import</span>
         <button class="btn small" onclick="btExport('xlsx')" ${state.btIoBusy ? "disabled" : ""}>⬇ Excel</button>

@@ -23,6 +23,8 @@ import { iosStoreUrl, ticketsForPhone, ticketByNumber, appInfo, cleanupNoteText,
 import { consultConfig, searchProducts, setConsultProduct, openInvoice, billConsult } from "../../lib/consult.mjs";
 import { getSchedule, callOff, undoCallOff, requestPto, cancelPto, decidePto, setScheduleCal, saveRobot } from "../../lib/schedule-api.mjs";
 import { RS_ISSUE_TYPES, ISSUE_TYPE_TO_DEVICE } from "../../lib/booktime.mjs";
+import { rulesOf, cleanRules, autoBookMap, autoBookFor } from "../../lib/autobook.mjs";
+import { DEFAULT_BT_RULES } from "../../lib/btrules-default.mjs";
 import { buildReport, syncInvoiceSnaps, laborProducts, splitInvoice } from "../../lib/reports.mjs";
 import { getAutoSettings, cleanAutoSettings, webhookInfo, setWebhook, sendCardReport, lastAutoRun, sendReportNow, discordReady, pingWebhook, getSendMessage, setSendMessage } from "../../lib/ccauto.mjs";
 import { syncCardSales, syncPastDay, cardSalesFor, valorDiagnose, previousBusinessDay, cardToday, valorConfigured, valorReaders, namedReaders, ValorError } from "../../lib/valor.mjs";
@@ -162,6 +164,7 @@ export default async (req, context) => {
           case "/admin/show-money":         return json(await setSetting("show_money", !!body.on));
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
+          case "/admin/booktime-rules":     return json(await saveBtRules(body));
           case "/admin/eligible-statuses":  return json(await setSetting("diagnosis_eligible_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/person":             return json(await upsertPerson(me, body));
@@ -193,6 +196,10 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/admin/report") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
       return json(await report(url.searchParams));
+    }
+    if (req.method === "GET" && route === "/admin/booktime-preview") {
+      if (!me.is_admin) throw new HttpError(403, "Admins only");
+      return json(await btPreview(url.searchParams));
     }
     if (req.method === "GET" && route === "/admin/booktime-backup") {
       if (!me.is_admin) throw new HttpError(403, "Admins only");
@@ -250,6 +257,8 @@ async function loadSettings(sql) {
   const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
   return {
     bookTimes: s.book_times || {},
+    // Auto book time keyword rules (Admin → Book Time Database → Auto-select rules). Defaults until first saved.
+    btRules: rulesOf(s.book_time_rules), btRulesCustom: !!s.book_time_rules,
     overBookThresholdPct: Number(s.over_book_threshold_pct ?? 15),
     diagnosisEligibleStatuses: s.diagnosis_eligible_statuses || [],
     // Repair total needed to earn diagnosis credit AND repair credit on the same ticket.
@@ -339,6 +348,12 @@ async function buildState(me, { force = false } = {}) {
     if (!diagSet.has(String(statusById.get(id) || "").trim().toLowerCase())) continue;
     promptBy.set(id, { id: Number(pr.id), personId: pr.person_id, toStatus: pr.to_status });
   }
+  // ⚡ Auto book time from each ticket's invoice lines — used wherever nobody picked a repair type by hand.
+  let autoBy = new Map();
+  try {
+    autoBy = await autoBookMap(sql, ids, { bookTimes: settings.bookTimes, rules: settings.btRules,
+      issueTypeOf: id => issueTypeById.get(id) ?? stateById.get(id)?.rs_problem_type, stateOf: id => stateById.get(id) });
+  } catch (e) { console.warn("auto book time", e.message); }
   const completionBy = new Map();
   for (const c of bookTodayRows) {
     const id = Number(c.ticket_id);
@@ -346,7 +361,7 @@ async function buildState(me, { force = false } = {}) {
     let mins = c.book_minutes || 0;   // refurbs (id < 0): frozen when completed
     if (id > 0) {
       const dev = effectiveDevice(issueTypeById.get(id) ?? ts?.rs_problem_type, ts);
-      mins = ticketBookMinutes(settings.bookTimes, dev, dev.repairType, ts?.addons || []);
+      mins = dev.repairType ? ticketBookMinutes(settings.bookTimes, dev, dev.repairType, ts?.addons || []) : (autoBy.get(id)?.minutes ?? 0);
       if (c.book_minutes !== mins) await sql`update completions set book_minutes = ${mins} where ticket_id = ${id} and work_date = ${t0}`;
     }
     completionBy.set(id, {
@@ -393,6 +408,7 @@ async function buildState(me, { force = false } = {}) {
       deviceRow: s.device_row || null,
       repairType: s.repair_type || null,
       addons: Array.isArray(s.addons) ? s.addons : [],
+      autoBook: autoBy.get(t.id) || null,
       diagnosisClaimedBy: s.diagnosis_claimed_by || null, diagnosisClaimedAt: dstr(s.diagnosis_claimed_at),
       diagnosisLocked: !!s.diagnosis_locked, preDiagnosed: !!s.pre_diagnosed,
       repairClaimedBy: s.repair_claimed_by || null, repairClaimedAt: dstr(s.repair_claimed_at),
@@ -1247,6 +1263,42 @@ async function setRoleGoal({ position, book, actual }) {
   goals[position] = book == null ? null : { book: mins(book), actual: mins(actual ?? book) };
   return setSetting("role_goals", goals);
 }
+/* ---------------- ⚡ auto book time rules ---------------- */
+async function saveBtRules(b) {
+  const sql = db();
+  if (b?.reset) { await sql`delete from settings where key = 'book_time_rules'`; return { ok: true, rules: DEFAULT_BT_RULES, custom: false }; }
+  let rules;
+  try { rules = cleanRules(b?.rules); } catch (e) { throw new HttpError(400, e.message); }
+  await setSetting("book_time_rules", rules);
+  return { ok: true, rules, custom: true };
+}
+/** Recent tickets with invoice lines — the admin page runs the (draft) rules over them in the browser. */
+async function btPreview(params) {
+  const sql = db();
+  const days = Math.max(1, Math.min(60, Number(params.get("days")) || 14));
+  const lines = await sql`select l.ticket_id, l.invoice_id, l.day, l.item, l.name, l.category, l.price, l.cost, l.qty, l.bundle, l.labor
+                          from invoice_lines l
+                          where l.ticket_id in (select distinct ticket_id from invoice_lines where ticket_id is not null and day >= current_date - ${days}::int)
+                            and not l.deposit order by l.ticket_id desc, l.line_id`;
+  const ids = [...new Set(lines.map(l => Number(l.ticket_id)))].slice(0, 200);
+  const [states, comps] = await Promise.all([
+    sql`select ticket_id, rs_number, rs_subject, rs_problem_type, device_subtype, device_row, repair_type, addons from ticket_state where ticket_id = any(${ids}::bigint[])`,
+    sql`select distinct on (ticket_id) ticket_id, work_date, book_minutes from completions where ticket_id = any(${ids}::bigint[]) order by ticket_id, work_date desc`,
+  ]);
+  const st = new Map(states.map(r => [Number(r.ticket_id), r])), cp = new Map(comps.map(r => [Number(r.ticket_id), r]));
+  const dkey = d => (d ? new Date(d).toISOString().slice(0, 10) : null);
+  return { days, tickets: ids.map(id => {
+    const s = st.get(id) || {}, c = cp.get(id);
+    const ls = lines.filter(l => Number(l.ticket_id) === id);
+    return {
+      id, num: s.rs_number || null, subject: s.rs_subject || "", issueType: s.rs_problem_type || null,
+      deviceSubtype: s.device_subtype || null, deviceRow: s.device_row || null, repairType: s.repair_type || null, addons: Array.isArray(s.addons) ? s.addons : [],
+      completedOn: c ? dkey(c.work_date) : null, bookMinutes: c ? c.book_minutes : null, lastDay: dkey(ls.reduce((a, l) => (dkey(l.day) > a ? dkey(l.day) : a), "")),
+      lines: ls.map(l => ({ item: l.item || null, name: l.name || "", category: l.category || "", price: Number(l.price), cost: Number(l.cost), qty: Number(l.qty), bundle: !!l.bundle, labor: !!l.labor })),
+    };
+  }) };
+}
+
 async function setSetting(key, value) {
   const sql = db();
   await sql`insert into settings (key, value) values (${key}, ${sql.json(value)}) on conflict (key) do update set value = excluded.value`;

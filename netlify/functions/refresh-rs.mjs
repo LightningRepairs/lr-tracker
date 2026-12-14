@@ -4,7 +4,7 @@
 import { syncFromRs } from "../../lib/sync.mjs";
 import { syncTimersThrottled } from "../../lib/timers.mjs";
 import { getMoney, getNotesToday } from "../../lib/rs.mjs";
-import { syncInvoiceSnaps } from "../../lib/reports.mjs";
+import { syncInvoiceSnaps, backfillInvoiceLines } from "../../lib/reports.mjs";
 import { syncCardSales, valorConfigured } from "../../lib/valor.mjs";
 import { runScheduledCardReport } from "../../lib/ccauto.mjs";
 import { getSchedule } from "../../lib/schedule-api.mjs";
@@ -17,6 +17,9 @@ export default async () => {
   catch (e) { timers = ` · timers failed: ${e.message}`; }
   try { const m = (await getMoney({ force: true })).value; const s = await syncInvoiceSnaps(m.invoices); money = ` · today: ${m.paymentsError ? `payments blocked (${m.paymentsError})` : `${m.payments.length} payments`}, ${m.invoices.length} invoices (${s.fetched} line-item pulls)`; }
   catch (e) { money = ` · money failed: ${e.message}`; }
+  // Older invoices saved before bundle costs were fixed: re-read a few per minute until none are left.
+  try { const b = await backfillInvoiceLines({ max: 4 }); if (b.fetched) money += ` · re-read ${b.fetched} older invoices (${b.left} left)`; }
+  catch (e) { money += ` · backfill failed: ${e.message}`; }
   try { const n = (await getNotesToday({ force: true })).value; money += ` · notes on ${Object.keys(n.notes).length} tickets today`; }
   catch (e) { money += ` · notes failed: ${e.message}`; }
   let cards = "";
