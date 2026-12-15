@@ -690,6 +690,12 @@
   .btr-try { width: 100%; min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace !important; font-size: 12.5px !important; }
   .btr-total { font-size: 22px; font-weight: 700; color: var(--book); margin: 8px 0; }
   .wsr-chk { display: inline-block; margin: 0 12px 4px 0; font-size: 12.5px; white-space: nowrap; }
+  .stat-give { display: inline-flex; gap: 4px; align-items: center; margin-left: 6px; }
+  .stat-give select { padding: 1px 4px; font-size: 12px; }
+  .noc-panel { margin-top: 12px; padding: 10px 12px; border: 1.5px solid #e0b100; border-radius: 10px; background: color-mix(in srgb, #ffcc00 10%, var(--surface)); }
+  .noc-panel h3 { margin: 0 0 6px; font-size: 14px; }
+  .noc-row { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(160px, 1fr) 160px auto; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--grid); }
+  .noc-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .btr-click { cursor: pointer; } .btr-click:hover { background: var(--surface-2); }
 
   /* 📋 worksheets */
@@ -805,7 +811,7 @@
   .stat-item { display: grid; grid-template-columns: minmax(260px, 2.6fr) 130px 2fr; gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--grid); font-size: 13px; }
   .stat-ticket { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
   .stat-status { font-size: 12px; color: var(--text-muted); }
-  .stat-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .stat-tags { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
   .stat-tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; background: var(--grid); white-space: nowrap; }
   .link-num.on { background: var(--book); color: #fff; border-radius: 6px; padding: 0 6px; }
   @media (max-width: 760px) { .stat-item { grid-template-columns: 1fr; gap: 2px; } }
@@ -3640,7 +3646,8 @@ function pushManualTime(id) {
 function activePeople() { return Object.values(PEOPLE).filter(p => p.active); }
 // Active people with a role, split into who's shown activity today and who hasn't (yet).
 function teamToday() {
-  const all = Object.values(PEOPLE).filter(p => p.active && (p.positions.length || state.attendance[p.id]))
+  // (anyone with activity counts too — e.g. the Zingy support account, which gets tickets resolved while unassigned)
+  const all = Object.values(PEOPLE).filter(p => p.active && (p.positions.length || state.attendance[p.id] || (state.activeToday[p.id] || []).length))
     .sort((a, b) => a.name.localeCompare(b.name)).map(p => p.id);
   const isActive = id => id === state.me || !!state.attendance[id] || (state.activeToday[id] || []).length > 0;
   return { active: all.filter(isActive), inactive: all.filter(id => !isActive(id)) };
@@ -3694,6 +3701,30 @@ function todaysPosition(id) {
   if (id === state.me && state.position) return state.position;
   return state.attendance[id] || (PEOPLE[id] && PEOPLE[id].defaultPosition) || null;
 }
+/* ---------- ⚠ No one credited: diagnosis questions on tickets that moved while unassigned (admin picks who) ---------- */
+function renderNoOneCredited() {
+  const list = state.tickets.filter(t => t.diagPrompt && !t.diagPrompt.personId && !t.diagnosisLocked);
+  if (!list.length || !state.currentUser?.admin) return "";
+  const ppl = activePeople().slice().sort((a, b) => a.name.localeCompare(b.name));
+  return `<div class="noc-panel"><h3>⚠ No one credited <span class="meter-note" style="display:inline">— moved to a diagnosis status while unassigned. Pick who diagnosed it.</span></h3>
+    ${list.map(t => `<div class="noc-row">${ticketCell(t, true)}
+      <span class="meter-note">${esc(t.diagPrompt.fromStatus || "")} → <b>${esc(t.diagPrompt.toStatus || "")}</b></span>
+      <select id="noc-p-${t.id}" class="device-select" onchange="(state.nocPick ||= {})[${t.id}] = this.value"><option value="">Who?</option>${ppl.map(p => `<option value="${esc(p.id)}" ${(state.nocPick || {})[t.id] === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+      <span class="noc-btns"><button class="btn small" onclick="nocAnswer(${t.id}, 'pre')" title="Checked in already diagnosed — no credit, never asks again">Not a Diagnosis</button>
+        <button class="btn small primary" onclick="nocAnswer(${t.id}, 'complete')">Diagnosis Completed</button>
+        <button class="btn small ghost" onclick="nocAnswer(${t.id}, 'incomplete')">Incomplete</button></span></div>`).join("")}</div>`;
+}
+async function giveDiag(id, pid, answer) {
+  const personId = (state.givePick || {})[id] || pid;
+  const r = await mutate("/admin/diag-assign", { ticketId: id, personId, answer });
+  if (r) showToast(answer === "complete" ? `Diagnosis credit → ${PEOPLE[personId]?.name || personId}${r.minutes != null ? ` (${r.minutes}m)` : ""}` : "Marked as not a diagnosis", "success");
+}
+async function nocAnswer(id, answer) {
+  const personId = (state.nocPick || {})[id] || "";
+  if (answer !== "pre" && !personId) { showToast("Pick who diagnosed it first", "error"); document.getElementById(`noc-p-${id}`)?.focus(); return; }
+  const r = await mutate("/admin/diag-assign", { ticketId: id, personId: personId || null, answer });
+  if (r) showToast(answer === "complete" ? `Diagnosis credit → ${PEOPLE[personId]?.name || personId}${r.minutes != null ? ` (${r.minutes}m)` : ""}` : answer === "pre" ? "Marked as not a diagnosis" : "Marked incomplete — no credit", "success");
+}
 function renderTeam() {
   // Only people who've shown activity today (logged in, a note, a timer, credit, an invoice…).
   // Not logged in → shown in their default role.
@@ -3736,6 +3767,7 @@ function renderTeam() {
         <thead><tr><th>Person</th><th>Position</th><th class="h-book">📖 Book time</th><th class="num-cell" title="${esc(STAT_INFO.pushed.tip)}">📤 Pushed</th><th class="num-cell" title="${esc(STAT_INFO.diagnosed.tip)}">🩺 Diagnosed</th><th class="num-cell" title="${esc(STAT_INFO.resolved.tip)}">✅ Resolved</th><th class="num-cell" title="${esc(STAT_INFO.interacted.tip)}">🤝 Interacted</th><th>In queue</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>` : `<div class="meter-note">Nobody's shown any activity yet today.</div>`}
+      ${renderNoOneCredited()}
       ${team.inactive.length ? `<div class="meter-note" style="margin-top:8px">Not active yet today: ${team.inactive.map(id => esc(PEOPLE[id].name.split(" ")[0])).join(", ")} — they show up once they log in, leave a note in RepairShopr, run a timer, get credit or create an invoice.</div>` : ""}
     </div>
     <div class="panel">
@@ -3931,10 +3963,16 @@ function renderStatDetail(pid, kind) {
       shared(id) && `🤝 ${shared(id)}% credit`].filter(Boolean);
     const name = info.isRefurb ? `🔧 ${esc(info.subject)}` : `<b>#${esc(info.num ?? id)}</b> · ${info.customer ? `${esc(info.customer)} · ` : ""}${esc(info.subject)}`;
     const link = info.isRefurb ? `<span class="stat-ticket">${name}</span>` : `<a class="stat-ticket" href="${esc(rsTicketUrl(id))}" target="_blank" rel="noopener">${name} <span class="rs-link-icon">↗</span></a>`;
+    // Admin, Pushed list: give diagnosis credit for a pushed ticket nobody got it for yet (defaults to this person).
+    const pt = kind === "pushed" && state.currentUser?.admin && id > 0 && !has("diagnosed", id) && !has("resolved", id) ? state.tickets.find(x => x.id === id) : null;
+    const give = pt && !pt.diagnosisLocked ? `<span class="stat-give"><select id="give-${id}" class="device-select" onchange="(state.givePick ||= {})[${id}] = this.value">${activePeople().slice().sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${esc(p.id)}" ${((state.givePick || {})[id] || pid) === p.id ? "selected" : ""}>${esc(p.name.split(" ")[0])}</option>`).join("")}</select>
+        <button class="btn ghost small" onclick="giveDiag(${id}, ${jsArg(pid)}, 'complete')" title="Give this person diagnosis credit for this ticket">🩺 Give diagnosis</button>
+        <button class="btn ghost small" onclick="giveDiag(${id}, ${jsArg(pid)}, 'pre')" title="Checked in already diagnosed — no credit, never asks again">Not a diag</button></span>`
+      : pt && pt.diagnosisLocked ? `<span class="stat-tag">${pt.diagnosisClaimedBy ? `🩺 ${esc(firstName(pt.diagnosisClaimedBy))}` : pt.preDiagnosed ? "🩺 pre-diagnosed" : "🩺 closed"}</span>` : "";
     const dw = kind === "diagnosed" && state.currentUser?.admin ? (state.tickets.find(x => x.id === id)?.workLog || []).find(w => w.personId === pid && w.outcome === "diagnosis_completed" && w.date === state.today) : null;
     const rv = dw ? (dw.revoked ? `<span class="stat-tag">🚫 revoked</span><button class="btn ghost small" onclick="revokeCredit(${id}, 'diagnosis', ${jsArg(pid)}, true)">↺ Restore</button>`
                                 : `<span class="stat-tag">🩺 ${dw.creditedMinutes || 0}m</span><button class="btn ghost small" onclick="revokeCredit(${id}, 'diagnosis', ${jsArg(pid)})" title="Admin: take this diagnosis credit away (you can restore it)">🚫 Revoke</button>`) : "";
-    return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}${rv}</span></div>`;
+    return `<div class="stat-item">${link}<span class="stat-status">${esc(info.status || "")}</span><span class="stat-tags">${tags.map(x => `<span class="stat-tag">${x}</span>`).join("")}${rv}${give}</span></div>`;
   });
   // Admins: resolved tickets open as full rows — fix the Model / Repair type, and split the credit, for anyone.
   const editable = kind === "resolved" && state.currentUser?.admin
@@ -4120,7 +4158,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-120";
+const APP_BUILD = "52-121";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;

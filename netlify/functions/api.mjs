@@ -179,6 +179,7 @@ export default async (req, context) => {
           case "/admin/diag-min-total":     return json(await setSetting("diag_min_repair_total", Math.max(0, Math.round(Number(body.value) || 0))));
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
           case "/admin/revoke":             return json(await revokeCredit(me, body));
+          case "/admin/diag-assign":        return json(await assignDiagnosis(me, body));
           case "/admin/booktime-rules":     return json(await saveBtRules(body));
           case "/admin/worksheet-rules":    return json({ ok: true, rules: await saveWorksheetRules(body.rules) });
           case "/admin/booktime-reread":    return json(await btReread(body));
@@ -368,7 +369,7 @@ async function buildState(me, { force = false } = {}) {
     const id = Number(pr.ticket_id);
     if (stateById.get(id)?.diagnosis_locked) continue;
     if (!diagSet.has(String(statusById.get(id) || "").trim().toLowerCase())) continue;
-    promptBy.set(id, { id: Number(pr.id), personId: pr.person_id, toStatus: pr.to_status });
+    promptBy.set(id, { id: Number(pr.id), personId: pr.person_id, fromStatus: pr.from_status, toStatus: pr.to_status, at: ms(pr.created_at) });
   }
   // ⚡ Auto book time from each ticket's invoice lines — used wherever nobody picked a repair type by hand.
   let autoBy = new Map();
@@ -922,6 +923,30 @@ async function revokeCredit(me, { ticketId, kind, personId, undo }) {
     return { ok: true };
   }
   throw new HttpError(400, "Unknown kind");
+}
+
+/** "⚠ No one credited": a diagnosis question on a ticket that moved while unassigned → an admin gives it to someone
+ *  (answer "complete" = full diagnosis credit, "incomplete" = none, "pre" = checked in pre-diagnosed, never asks again). */
+async function assignDiagnosis(me, { ticketId, personId, answer }) {
+  const id = ticketIdOf(ticketId);
+  if (!["complete", "incomplete", "pre"].includes(answer)) throw new HttpError(400, "Pick an answer");
+  const sql = db();
+  if (answer !== "pre" || personId) {
+    const [p] = await sql`select id from people where id = ${String(personId || "")}`;
+    if (!p) throw new HttpError(400, "Pick who did it");
+  }
+  let [pr] = await sql`select * from diag_prompts where ticket_id = ${id} and state = 'pending'`;
+  if (!pr) {
+    // Team tab → Pushed: no question open (it was already answered, or never asked) — an admin can still give it.
+    const [ts] = await sql`select diagnosis_locked, rs_status from ticket_state where ticket_id = ${id}`;
+    if (ts?.diagnosis_locked) throw new HttpError(409, "Diagnosis credit on this ticket was already given");
+    const [pl] = await sql`select from_status, to_status from push_log where ticket_id = ${id} order by created_at desc limit 1`;
+    [pr] = await sql`insert into diag_prompts (ticket_id, person_id, from_status, to_status) values (${id}, ${personId ? String(personId) : null}, ${pl?.from_status || null}, ${pl?.to_status || ts?.rs_status || null})
+                     on conflict (ticket_id) where state = 'pending' do nothing returning *`;
+    if (!pr) [pr] = await sql`select * from diag_prompts where ticket_id = ${id} and state = 'pending'`;
+  }
+  if (personId) await sql`update diag_prompts set person_id = ${String(personId)} where id = ${pr.id}`;
+  return answerDiagnosis(me, { ticketId: id, complete: answer === "complete", bigRepair: true, preDiagnosed: answer === "pre" });
 }
 
 /* ---------------- ticket status (My Day: your queue + Awaiting Client) ---------------- */
