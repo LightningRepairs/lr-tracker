@@ -1203,6 +1203,8 @@
   .bell-time { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
   .bell-flag { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 30%, var(--surface)); color: var(--text-primary); }
   .bell-flag.hot { background: var(--critical); color: #fff; }
+  .night-pill { background: color-mix(in srgb, var(--badge-bg) 70%, #f5a623); color: var(--topbar-text); border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  @media (max-width: 760px) { .night-pill { white-space: normal; font-size: 10.5px; } }
   .refresh-btn { background: var(--badge-bg); color: var(--topbar-text); border: none; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
   :root[data-theme="retro"] .refresh-btn { color: #fff; }
   .refresh-btn:hover { filter: brightness(1.15); }
@@ -1262,6 +1264,12 @@
     background: var(--brand-navy); color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.3);
   }
   .toast.error { background: var(--critical); }
+  .idle-note {
+    position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 99; display: none;
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--surface); color: var(--text-secondary, var(--text-muted)); border: 1px solid var(--border);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.18); pointer-events: none;
+  }
   .inline-outcome { display: flex; justify-content: flex-end; padding: 0 4px 10px; gap: 6px; flex-wrap: wrap; }
   .admin-input {
     border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12.5px;
@@ -1292,6 +1300,7 @@
 <body>
 <div id="app"></div>
 <div id="toast-root"></div>
+<div id="idle-note" class="idle-note">⏸ Paused — move the mouse to refresh</div>
 <script>
 /* ============ CONFIG ============ */
 let RS_SUBDOMAIN = "lightningrepair"; // overwritten by the server's value on load
@@ -2047,15 +2056,54 @@ setInterval(() => {
   if (!safeToRerender()) return;
   render();
 }, 1000);
+// 💤 Idle pause: no mouse / keyboard / touch for 5 minutes → stop the background checks (they cost database
+// egress) and say so on screen. The first touch after that refreshes right away.
+// Zingy (the support account, used for a Team-tab TV) never idles.
+// 🌙 Overnight (7 PM – 7 AM shop time) non-admins get no automatic refreshes at all — only the ⟳ Refresh button
+// (and their own changes). Admins keep auto-refreshing at night while they're active.
+const IDLE_MS = 5 * 60 * 1000;
+const SHOP_TZ_CLIENT = "America/Indiana/Indianapolis";   // same as the server's SHOP_TZ
+const shopHourNow = () => Number(new Intl.DateTimeFormat("en-US", { timeZone: SHOP_TZ_CLIENT, hour: "numeric", hourCycle: "h23" }).format(new Date())) % 24;
+const isZingyMe = () => /^zingy\b/i.test(state.currentUser?.name || "");
+function nightPaused() {
+  if (state.screen !== "app" || state.publicMode || !state.currentUser || state.currentUser.admin) return false;
+  const h = shopHourNow();
+  return h >= 19 || h < 7;
+}
+let lastActivityAt = Date.now(), idlePaused = false;
+function setIdlePaused(on) {
+  idlePaused = on;
+  const el = document.getElementById("idle-note");
+  if (el) el.style.display = on ? "block" : "none";
+}
+function noteActivity() {
+  lastActivityAt = Date.now();
+  if (!idlePaused) return;
+  setIdlePaused(false);
+  if (state.screen === "app" && !document.hidden && !state.publicMode && !nightPaused()) {
+    loadState().catch(() => {});
+    if (state.tab === "reports") loadReportLive();
+  }
+}
+for (const ev of ["mousemove", "mousedown", "keydown", "touchstart", "wheel", "scroll"])
+  window.addEventListener(ev, noteActivity, { passive: true, capture: true });
 // Background refresh so the team view / RS tickets stay current.
+let nightShown = false;
 setInterval(() => {
+  const night = nightPaused();
+  if (night !== nightShown) { nightShown = night; if (safeToRerender()) render(); else pendingRender = true; }   // show / hide the 🌙 pill
   if (state.screen !== "app" || document.hidden || state.publicMode) return;
+  if (night) { if (idlePaused) setIdlePaused(false); return; }   // overnight: only ⟳ Refresh (the 🌙 pill says so)
+  if (!isZingyMe() && Date.now() - lastActivityAt > IDLE_MS) { if (!idlePaused) setIdlePaused(true); return; }
   loadState().catch(e => console.warn(e));
   if (state.tab === "reports") loadReportLive();
   if (calendarOpen() && Date.now() - (state.schedLoadedAt || 0) > 60000) loadSchedule();
 }, POLL_MS);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.screen === "app" && !state.publicMode) loadState().catch(() => {});
+  if (document.hidden) return;
+  if (idlePaused) { noteActivity(); return; }   // coming back to the tab counts as activity (and refreshes)
+  lastActivityAt = Date.now();
+  if (state.screen === "app" && !state.publicMode && !nightPaused()) loadState().catch(() => {});
 });
 document.addEventListener("focusout", () => {
   setTimeout(() => { if (pendingRender && safeToRerender()) render(); }, 0);
@@ -2460,6 +2508,7 @@ function renderApp() {
       </div>
       <div class="who">
         ${isAdmin ? renderBell() : ""}
+        ${nightPaused() ? `<span class="night-pill" title="Between 7 PM and 7 AM the page doesn't update by itself">🌙 Auto-refresh paused, outside of open hours! Click refresh to refresh manually</span>` : ""}
         <button type="button" class="refresh-btn ${state.refreshing ? "spinning" : ""}" onclick="refreshNow()" title="Pull the latest from RepairShopr right now">⟳ Refresh</button>
         <div class="pos-switcher">
           ${canSwitch
@@ -4158,7 +4207,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-123";
+const APP_BUILD = "52-124";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;

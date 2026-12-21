@@ -97,7 +97,7 @@ export default async (req, context) => {
     const me = await requireMe(req);
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
-    if (req.method === "GET" && route === "/state") return json(await buildState(me, { force: url.searchParams.get("refresh") === "1" }));
+    if (req.method === "GET" && route === "/state") return json(await stateFor(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/schedule") return json(await getSchedule(me, { force: url.searchParams.get("refresh") === "1" }));
     if (req.method === "GET" && route === "/android/ticket-for-phone") return json(await ticketsForPhone({ imei: url.searchParams.get("imei"), serial: url.searchParams.get("serial") }));
     if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps(url.searchParams.get("platform")));
@@ -249,13 +249,47 @@ export default async (req, context) => {
 };
 
 /* ---------------- auth ---------------- */
+// 💸 The database's change counter (see migrate.mjs → setupVersioning). null if it isn't set up.
+async function dbVersion() {
+  try { return (await db()`select v::text as v from lr_version where id = 1`)[0]?.v ?? null; } catch { return null; }
+}
+const meMemo = new Map();   // person id → { v, me } — the signed-in person's row, re-read only when something changed
 async function requireMe(req) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const pid = verifyToken(token);
   if (!pid) throw new HttpError(401, "Not logged in");
+  const v = await dbVersion();
+  const m = meMemo.get(pid);
+  if (v != null && m && m.v === v) return structuredClone(m.me);
   const [me] = await db()`select * from people where id = ${pid} and active`;
-  if (!me) throw new HttpError(401, "Not logged in");
+  if (!me) { meMemo.delete(pid); throw new HttpError(401, "Not logged in"); }
+  if (v != null) meMemo.set(pid, { v, me: structuredClone(me) });
   return me;
+}
+
+// 💸 /state without re-reading everything: first the same RepairShopr refreshes a page load always triggered
+// (each just a tiny check unless its copy is due), then the change counter. Nothing changed since this person's
+// last answer → the same answer again from memory (with the current server time). Anything changed → rebuilt.
+const stateMemo = new Map();   // person id → { key, at, data }
+const STATE_MEMO_MAX_MS = 5 * 60 * 1000;   // rebuilt at least this often anyway
+async function freshenFromRs() {
+  const sync = await syncFromRs({ light: true, ticketsWaitMs: TICKETS_WAIT_MS, usersWaitMs: USERS_WAIT_MS });
+  if (sync.rsError) return sync.rsError;
+  try { await syncTimersThrottled(() => db()`select * from people order by sort, name`, { maxAgeSec: 20, maxWaitMs: 2500 }); } catch {}
+  try { await getNotesToday({ maxWaitMs: 2000 }); } catch {}
+  try { if ((await loadSettings(db())).showMoney) await getMoney({ maxWaitMs: 2500 }); } catch {}
+  return null;
+}
+async function stateFor(me, { force = false } = {}) {
+  let rsError = null;
+  if (!force) { try { rsError = await freshenFromRs(); } catch (e) { rsError = e.message; } }
+  const v = await dbVersion();
+  const key = v == null ? null : `${v}|${today()}`;
+  const m = stateMemo.get(me.id);
+  if (!force && !rsError && key && m && m.key === key && Date.now() - m.at < STATE_MEMO_MAX_MS) return { ...m.data, serverNow: Date.now() };
+  const data = await buildState(me, { force });
+  if (key && !data.rsError) stateMemo.set(me.id, { key, at: Date.now(), data }); else stateMemo.delete(me.id);
+  return data;
 }
 
 async function health(withRs) {
