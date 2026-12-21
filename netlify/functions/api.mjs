@@ -9,7 +9,7 @@ import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS, subOk } from "../../lib/booktime.mjs";
 import {
   getTickets, getUsers, assignTicket, setTicketIssueType, setTicketStatus, ticketStatusList, postComment, invalidate, patchCachedTicket, probeRs, RsError, RS_SUBDOMAIN,
-  whoIsKey, defaultKey, forgetDefaultKey, setTicketDueDate, getMoney, listTimers, timerOp, getNotesToday, ticketsWithoutInvoice,
+  whoIsKey, defaultKey, forgetDefaultKey, setTicketDueDate, getMoney, listTimers, timerOp, getNotesToday, ticketsWithoutInvoice, cacheValue, rs,
 } from "../../lib/rs.mjs";
 import { encryptSecret, decryptSecret, last4 } from "../../lib/secrets.mjs";
 
@@ -275,9 +275,17 @@ async function health(withRs) {
 }
 
 /* ---------------- state ---------------- */
+// Only the settings the page needs, re-read only when one changed (xmin = row version) — saves database egress.
+const STATE_SETTING_KEYS = ["book_times", "book_time_rules", "over_book_threshold_pct", "diagnosis_eligible_statuses", "diag_min_repair_total",
+  "open_hours", "manual_time_note", "show_money", "show_team_book", "role_goals", "queue_statuses"];
+const settingsMem = new Map();   // key → { v, json }
 async function loadSettings(sql) {
-  const rows = await sql`select key, value from settings`;
-  const s = Object.fromEntries(rows.map(r => [r.key, r.value]));
+  const vers = await sql`select key, xmin::text as v from settings where key = any(${STATE_SETTING_KEYS})`;
+  const s = {}, need = [];
+  for (const r of vers) { const m = settingsMem.get(r.key); if (m && m.v === r.v) s[r.key] = JSON.parse(m.json); else need.push(r.key); }
+  if (need.length) for (const r of await sql`select key, value, xmin::text as v from settings where key = any(${need})`) {
+    s[r.key] = r.value; settingsMem.set(r.key, { v: r.v, json: JSON.stringify(r.value) });
+  }
   return {
     bookTimes: s.book_times || {},
     // Auto book time keyword rules (Admin → Book Time Database → Auto-select rules). Defaults until first saved.
@@ -346,7 +354,7 @@ async function buildState(me, { force = false } = {}) {
     sql`select * from diag_prompts where state = 'pending'`,
     sql`select person_id, sum(credited_minutes)::int as m from work_log where work_date = ${t0} and outcome = 'diagnosis_completed' group by 1`,
     sql`select distinct person_id from notes where work_date = ${t0}`,
-    sql`select value from rs_cache where key = 'money'`,
+    cacheValue("money", sql).then(value => [{ value }]),
     sql`select ticket_id, person_id, to_status, created_at from push_log where work_date = ${t0}`,
   ]);
   // Refurbs: mine (open + done today) with their timers; everyone's done-today minutes count as book time.
@@ -1099,8 +1107,7 @@ async function dismissInput(me, { ticketId, kind }) {
 async function setDueDate(me, { ticketId, day }) {
   const id = ticketIdOf(ticketId);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || "")) || isNaN(Date.parse(day))) throw new HttpError(400, "Pick a valid date");
-  const [cache] = await db()`select value from rs_cache where key = 'tickets'`;
-  const t = cache?.value?.list?.find(x => x.id === id);
+  const t = (await cacheValue("tickets"))?.list?.find(x => x.id === id);
   const time = t?.dueAt ? shopTimeOfDay(t.dueAt) : "17:00:00";
   const iso = `${day}T${time}${shopOffset(day)}`;
   await setTicketDueDate(id, iso, keyFor(me));
@@ -1376,8 +1383,7 @@ async function setRoleGoal({ position, book, actual }) {
 async function rsNameOf(me) {
   try {
     if (me.rs_user_id != null) {
-      const [r] = await db()`select value from rs_cache where key = 'users'`;
-      const u = (r?.value || []).find(x => String(x.id) === String(me.rs_user_id));
+      const u = ((await cacheValue("users")) || []).find(x => String(x.id) === String(me.rs_user_id));
       if (u?.name) return u.name;
     }
   } catch (e) { console.warn("rs name", e.message); }
@@ -1837,7 +1843,8 @@ async function rsCheck() {
     out.openMeta = r.value.openMeta;
     out.statuses = countBy(list, t => t.status || "(blank)");
     out.issueTypes = countBy(list, t => t.issueType || "(blank)");
-    out.sampleRaw = r.value.sampleRaw;
+    // One raw ticket, fetched just for this check — never cached, and custom fields (can hold customer passwords) removed.
+    try { const raw = (await rs(`/tickets?status=${encodeURIComponent("Not Closed")}&page=1`))?.tickets?.[0]; if (raw) { delete raw.properties; out.sampleRaw = raw; } } catch {}
     out.ok = true;
   } catch (e) { out.errors.push(e.message); }
   try {
