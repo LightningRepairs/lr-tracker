@@ -31,7 +31,7 @@
 .gp-pdf label { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; cursor: pointer; }
 .gp-pdf input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .gp-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-.gp-main { display: grid; grid-template-columns: 212px minmax(0, 1fr) 212px; gap: 20px; align-items: start; }
+.gp-main { display: grid; grid-template-columns: minmax(240px, 21%) minmax(0, 1fr) minmax(240px, 21%); gap: 24px; align-items: start; }   /* side panels take the room the drawing leaves */
 .gp-center { min-width: 0; container-type: inline-size; }
 
 /* the controller: everything inside is placed by its spot on the real one, sized in % of the drawing */
@@ -285,6 +285,13 @@
 .gp-turner .gp-turn-tip { fill: var(--way); stroke-width: 5; stroke-linejoin: round; }
 .gp-roll[data-way="save"] .gp-turner { animation: none; opacity: .25; }
 .gp-dial-well { stroke: var(--baseline); stroke-width: 2; }
+/* the pace guide: a ring going round the well at the right speed. It keeps moving even with "reduce animations" on,
+   because the speed is the instruction. */
+.gp-pace { animation: gp-turn 2.4s linear infinite; }
+.gp-pace-dot { fill: none; stroke: var(--way); stroke-width: 6; }
+.gp-roll[data-way="save"] .gp-pace { animation: none; opacity: 0; }
+.gp-roll.gp-fast { --way: var(--warning); }
+.gp-roll.gp-fast + .gp-roll-say { color: color-mix(in srgb, var(--warning) 75%, black); }
 .gp-dial-dot { fill: var(--text-primary); }
 .gp-roll-say { margin: 12px 0 2px; text-align: center; font-size: 25px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .gp-roll.gp-off + .gp-roll-say { color: var(--critical); }

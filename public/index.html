@@ -1486,7 +1486,6 @@ let state = {
   adminCategory: null,   // mobile | computer | gaming
   expandedGroups: new Set(), // Team tab queue groups start collapsed
   positionMenuOpen: false,
-  pinDrafts: {},
   newPersonName: "",
   rsCheck: null,
   rsCheckLoading: false,
@@ -2191,13 +2190,13 @@ const fileStamp = d => { const p = n => String(n).padStart(2, "0"); return `${d.
    🔐 Username + password once per computer per work week; then a 6-digit PIN on that computer.
    The PIN screen only lists people who signed in with their password HERE this week (newest first; the last one
    picked is filled in). 3 wrong PINs lock that person's PIN until they sign in with their password.
-   First time: the old 4-digit PIN leads straight to setting a username, password and 6-digit PIN. */
+   New people: an admin sets their email + password (Admin Console → Users); they pick a 6-digit PIN after signing in. */
 function deviceToken() {
   let t = store.get("lr_device");
   if (!/^[a-f0-9]{64}$/.test(t || "")) { t = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join(""); store.set("lr_device", t); }
   return t;
 }
-const L = () => (state.login ||= { mode: "loading", people: [], who: null, pin: "", err: "", username: "", password: "", locked: false, busy: false, setupToken: null, setupName: "", f: {} });
+const L = () => (state.login ||= { mode: "loading", people: [], who: null, pin: "", err: "", username: "", password: "", locked: false, busy: false, f: {} });
 async function showLogin(msg) {
   const l = L();
   Object.assign(l, { pin: "", err: msg || "", password: "", busy: false, locked: false, f: {} });
@@ -2221,18 +2220,18 @@ function loginWho(v) {
   render();
 }
 function loginMode(m) { const l = L(); Object.assign(l, { mode: m, err: "", pin: "", locked: false, password: "" }); if (m === "password") l.username = ""; render(); }
-const pinLen = () => (L().mode === "oldpin" ? 4 : 6);
+const pinLen = () => 6;
 function pinPress(d) {
   const l = L();
-  if (!["pin", "oldpin", "public"].includes(l.mode) || l.busy || l.pin.length >= pinLen()) return;
+  if (!["pin", "public"].includes(l.mode) || l.busy || l.pin.length >= pinLen()) return;
   l.pin += d; l.err = "";
-  if (l.pin.length === pinLen()) (l.mode === "pin" ? pinSubmit() : l.mode === "public" ? publicSubmit() : oldPinSubmit());
+  if (l.pin.length === pinLen()) (l.mode === "pin" ? pinSubmit() : publicSubmit());
   render();
 }
 function pinBack() { const l = L(); l.pin = l.pin.slice(0, -1); render(); }
 function pinClear() { const l = L(); l.pin = ""; l.err = ""; render(); }
 document.addEventListener("keydown", e => {
-  if (state.screen !== "login" || !["pin", "oldpin", "public"].includes(L().mode)) return;
+  if (state.screen !== "login" || !["pin", "public"].includes(L().mode)) return;
   if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   if (/^[0-9]$/.test(e.key)) pinPress(e.key);
   else if (e.key === "Backspace") pinBack();
@@ -2304,25 +2303,6 @@ function enterPublic() {
   state.position = ""; state.screen = "app";
   applyRoute(); render();
 }
-async function oldPinSubmit() {
-  const l = L(); l.busy = true; render();
-  try {
-    const r = await api("/login", { pin: l.pin });
-    Object.assign(l, { mode: "setup", setupToken: r.setupToken, setupName: r.name, setupEmail: r.username || "", canSetEmail: !!r.canSetEmail, f: { username: r.username || "" } });
-  } catch (e) { l.err = e.message; setTimeout(() => { l.pin = ""; render(); }, 350); }
-  finally { l.busy = false; render(); }
-}
-async function setupSubmit() {
-  const l = L(), f = l.f;
-  if (f.password !== f.password2) { l.err = "The two passwords don't match"; render(); return; }
-  if (f.pin !== f.pin2) { l.err = "The two PINs don't match"; render(); return; }
-  l.busy = true; l.err = ""; render();
-  try {
-    const r = await api("/login/setup", { setupToken: l.setupToken, username: f.username, password: f.password, pin: f.pin, deviceToken: deviceToken() });
-    await signedIn(r.token, r.personId);
-  } catch (e) { l.err = e.message; }
-  finally { l.busy = false; render(); }
-}
 const BOLT_SVG = `<div class="brand-row"><svg class="bolt" viewBox="0 0 24 24" fill="currentColor" style="color:var(--brand-gold)"><path d="M13 2 3 14h7l-1 8 11-14h-7l0-6z"/></svg></div>`;
 function loginPad(len, pin) {
   const dots = Array.from({ length: len }, (_, i) => `<div class="pin-dot ${i < pin.length ? "filled" : ""}"></div>`).join("");
@@ -2357,8 +2337,7 @@ function renderLogin() {
         <input id="login-pubpin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••" value="${esc(l.pubPin || "")}"
           oninput="L().pubPin = this.value.replace(/[^0-9]/g, '').slice(0, 6); this.value = L().pubPin; if (L().pubPin.length === 6) pubPinSubmit()"></div>`}
       <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links">${l.people.length ? `<a href="#" onclick="event.preventDefault(); loginMode('pin')">← Back to PIN</a>` : ""}
-        <a href="#" onclick="event.preventDefault(); loginMode('oldpin')">First time? Use your old 4-digit PIN</a></div>
+      <div class="login-links">${l.people.length ? `<a href="#" onclick="event.preventDefault(); loginMode('pin')">← Back to PIN</a>` : ""}</div>
       ${l.locked ? `<div class="meter-note" style="margin-top:8px">Forgot your password? Ask Samuel to reset it.</div>` : ""}`;
   } else if (l.mode === "public") {
     body = `<h1>Public access — enter the PIN</h1>
@@ -2366,26 +2345,6 @@ function renderLogin() {
       ${loginPad(6, l.pin)}
       <div class="login-error">${esc(l.err)}</div>
       <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode(L().people.length ? 'pin' : 'password')">← Back</a></div>`;
-  } else if (l.mode === "oldpin") {
-    body = `<h1>First time — enter your old 4-digit PIN</h1>${loginPad(4, l.pin)}
-      <div class="login-error">${esc(l.err)}</div>
-      <div class="login-links"><a href="#" onclick="event.preventDefault(); loginMode('password')">← Email &amp; password</a></div>`;
-  } else if (l.mode === "setup") {
-    const f = l.f;
-    body = `<h1>Welcome, ${esc((l.setupName || "").split(" ")[0])} — set up your sign-in</h1>
-      <div class="meter-note" style="margin:-8px 0 4px">4-digit PINs are going away. Pick a password and a 6-digit PIN — this takes 30 seconds, once.</div>
-      <form class="login-form" onsubmit="event.preventDefault(); setupSubmit()">
-        <label>Email</label>${l.canSetEmail ? `<input id="su-user" data-draft="1" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(f.username || "")}" ${lf("username")}>`
-          : `<div class="login-fixed" id="su-user-fixed" title="Set by an admin — only an admin can change it">🔒 ${esc(l.setupEmail)}</div>`}
-        <div class="login-hint">${l.canSetEmail ? "Your email address — it's how you sign in." : "This is how you sign in: on new computers, and once a week on each computer."}</div>
-        <label>Password</label><input id="su-pass" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password || "")}" ${lf("password")}>
-        <div class="login-hint">At least 10 characters.</div>
-        <label>Password again</label><input id="su-pass2" data-draft="1" type="password" autocomplete="new-password" value="${esc(f.password2 || "")}" ${lf("password2")}>
-        <label>New 6-digit PIN</label><input id="su-pin" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin || "")}" ${lf("pin")}>
-        <label>PIN again</label><input id="su-pin2" data-draft="1" type="password" inputmode="numeric" maxlength="6" autocomplete="off" value="${esc(f.pin2 || "")}" ${lf("pin2")}>
-        <button class="btn primary login-btn" ${l.busy ? "disabled" : ""}>${l.busy ? "Saving…" : "Save & sign in"}</button>
-      </form>
-      <div class="login-error">${esc(l.err)}</div>`;
   } else if (l.mode === "firstpin") {
     const f = l.f;
     body = `<h1>Pick your 6-digit PIN</h1>
@@ -4262,7 +4221,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-129";
+const APP_BUILD = "52-130";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -4443,7 +4402,7 @@ function renderSigninCell(p) {
   const d = (state.credDrafts[p.id] ||= {});
   const st = p.hasPassword
     ? `<span class="pin-state ok">✓ password</span> <span class="pin-state ${p.hasPin6 ? "ok" : ""}">${p.hasPin6 ? "✓ PIN" : "no PIN yet"}</span>${p.pinLocked ? ` <span class="pin-state lockd">🔒 PIN locked</span>` : ""}`
-    : `<span class="pin-state">${p.hasPin ? (p.username ? "old 4-digit PIN — picks a password + PIN on next sign-in" : (p.isAdmin ? "old 4-digit PIN — add their email" : "⚠ add their email — they can't finish signing in without it")) : "can't sign in yet — add email + password"}</span>`;
+    : `<span class="pin-state">can't sign in yet — add email + password</span>`;
   return `<div class="cred-cell">
     <div class="cred-row"><input id="cu-${esc(p.id)}" data-draft="1" class="admin-input" style="width:200px" type="email" placeholder="email address" value="${esc(d.username ?? p.username ?? "")}" oninput="state.credDrafts[${jsArg(p.id)}].username = this.value">
       <input id="cp-${esc(p.id)}" data-draft="1" class="admin-input" style="width:130px" type="password" autocomplete="new-password" placeholder="${p.hasPassword ? "new password" : "password"}" value="${esc(d.password || "")}" oninput="state.credDrafts[${jsArg(p.id)}].password = this.value">
@@ -4465,12 +4424,6 @@ async function saveCred(personId) {
 async function credAction(personId, body, msg) {
   try { await api("/admin/credentials", { personId, ...body }); showToast(msg); await loadState(); return true; }
   catch (e) { showToast(e.message, "error"); return false; }
-}
-async function savePin(personId) {
-  const pin = (state.pinDrafts[personId] || "").trim();
-  if (!/^[0-9]{4}$/.test(pin)) { showToast("PIN must be exactly 4 digits", "error"); return; }
-  const r = await mutate("/admin/pin", { personId, pin });
-  if (r) { state.pinDrafts[personId] = ""; showToast(`PIN set for ${PEOPLE[personId].name}`); render(); }
 }
 // People's colors may be a theme color (var(--s1)…) until someone picks one; the picker needs a hex.
 const THEME_HEX = { "var(--s1)": "#2a78d6", "var(--s2)": "#eb6834", "var(--s3)": "#1baf7a", "var(--s4)": "#eda100", "var(--s5)": "#e87ba4" };

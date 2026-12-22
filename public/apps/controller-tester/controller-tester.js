@@ -594,7 +594,7 @@ function buildBody(g, rec) {
       ${rec.usb ? `<button type="button" class="btn small" data-act="giveback">Give back to Windows</button>` : ""}
       <button type="button" class="btn small" data-act="reset">Reset results</button>
       <span class="gp-pdf"><button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button>
-        ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : ""}
+        ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : canAdd(rec) ? `<button type="button" class="btn small" data-act="addticket">Upload results to a ticket</button>` : ""}
         <label><input type="checkbox" data-strict ${rec.strict ? "checked" : ""}> Untested = FAILED</label></span>
     </div>
     <div class="gp-trial"></div><div class="gp-dl"></div>
@@ -1030,6 +1030,12 @@ const ticketName = t => `#${esc(t.number)}${t.customer ? " " + esc(t.customer) :
 // instead), or the ticket — locked until that controller is unplugged. Any unplug (even the same one back in) asks again.
 // An Xbox controller changing hands with the helper is not an unplug: its ticket is carried over with its results.
 const sends = rec => !!(app.send && rec?.ticket);
+const canAdd = rec => !!(app.send && rec && rec.ticket === null);  // skipped: results download, but a ticket can still be added (once)
+function addTicketFor(rec) {                                       // "Add a ticket" from the main screen
+  if (!canAdd(rec) || app.menu) return;
+  const m = addMenu(null, "ticket"); m.forRec = rec; rec.pulse = null; askTicket(m);
+}
+const addRow = () => (canAdd(menuRec()) ? mRow("addticket", "Upload results to a ticket instead", "Asks for the ticket number") : "");
 const curRec = () => app.recs.get(app.sel) || null;
 const menuRec = () => app.menu?.rec || app.menu?.forRec || curRec();
 function paintTicket() {
@@ -1037,7 +1043,7 @@ function paintTicket() {
   app.strip.hidden = !app.send || !rec; if (app.strip.hidden) return;
   const t = rec.ticket;
   setHtml(app.strip, t ? `🎫 <b>${ticketName(t)}</b><span>${esc(t.subject)}</span>`
-    : t === null ? `🎫 <span>No ticket: results download instead. Unplug and replug the controller to pick one.</span>` : `🎫 <span>Waiting for a ticket…</span>`);
+    : t === null ? `🎫 <span>No ticket: results download.</span><button type="button" class="btn small" data-act="addticket">Add a ticket</button>` : `🎫 <span>Waiting for a ticket…</span>`);
 }
 // Send: a ticket first, then a second look at anything that isn't finished, then one last check.
 function startSend(m) {
@@ -1073,6 +1079,7 @@ async function sendAll(m, keep) {
       download(pdf.blob, pdf.name); if (cal) { busy(m, "Downloading…"); await calWait(400); download(cal.blob, cal.name); }
       m.files = files.map(f => f.name); return show(m, "done");
     }
+    m.key ||= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;    // ticket added on this screen: no key yet
     const t = rec.ticket; busy(m, `Sending to ticket #${t.number}…`);
     const r = await inTime(Promise.resolve(me.send({ key: m.key, ticket: t.number, ticketId: t.id, subject: `Controller test: ${verdict(rec, m.scope)}`, note: noteText(g, rec, m.scope), files, results: resultData(g, rec, m.scope) })), SEND_MS, "The toolkit didn't answer. Check the ticket before sending again");
     m.warn = r?.warning ? String(r.warning) : "";
@@ -1082,6 +1089,7 @@ async function sendAll(m, keep) {
 
 /* ---------- Xbox calibration (through the Xbox helper, see gp-helper.js) ----------
    Different from the DualSense: starting erases the old calibration, and the controller saves the new one by itself. No trial, no undo. */
+const XB_PACE_S = 2.4, XB_FAST = 1 / 1.2;                          // the guide ring goes round once per 2.4 s; faster than one turn per 1.2 s = "Slower!"
 const XB_TURNS = 6, isXb = rec => rec.auto === "xbox" && !rec.odd, xReady = rec => rec.x?.st === "ok";
 const SWAP_MS = 125000;                                            // how long a controller may take to change hands
 // While it's borrowed, Windows' version of the controller disappears and ours takes its place (and the other way around). Keep the results.
@@ -1208,6 +1216,9 @@ function countTurns(m, p, now) {
     if (Math.abs(d) < 0.02) return;                                // jitter; keep the old angle so a slow roll still adds up
     m.moved = now;
     const first = m.cw < XB_TURNS, part = Math.abs(d) / (2 * Math.PI);
+    // speed over the last 0.6 s, in turns per second
+    (m.spd ||= []).push([now, part]); while (m.spd.length && now - m.spd[0][0] > 600) m.spd.shift();
+    if (m.spd.reduce((a, q) => a + q[1], 0) / 0.6 > XB_FAST) m.fastAt = now;
     if (d > 0 === first) { m.wrong = 0; if (first) m.cw += part; else m.ccw += part; } else m.wrong += part;
   }
   m.lastA = a;
@@ -1221,19 +1232,22 @@ function rollHtml(m) {
       <figure><svg viewBox="30 95 940 640" role="img" aria-label="${side} stick highlighted"><path class="gp-body-line" d="${bodyPath(L.body)}"/>
         ${L.sticks.map(([x, y], i) => `<g transform="translate(${x} ${y})" class="${i === k ? "gp-pick-me" : "gp-not-me"}"><circle r="104" class="gp-halo"/><circle r="82" class="gp-knob"/><text y="26" text-anchor="middle">${i ? "R" : "L"}</text></g>`).join("")}</svg><figcaption>${side.toUpperCase()} stick</figcaption></figure>
       <figure><svg viewBox="-130 -130 260 260" role="img" aria-label="Direction to roll"><g class="gp-dial"><circle class="gp-dial-track" r="116" pathLength="${XB_TURNS}" stroke-dasharray=".94 .06" transform="rotate(-90)"/><circle class="gp-dial-fill" r="116" pathLength="${XB_TURNS}" transform="rotate(-90)" stroke-dasharray="0 ${XB_TURNS}"/>
-        <g class="gp-turner">${TURN_ARROW}<g transform="rotate(180)">${TURN_ARROW}</g></g></g><circle class="gp-plot-well gp-dial-well" r="58"/><circle class="gp-dial-dot" r="15"/></svg><figcaption data-way-text></figcaption></figure>
+        <g class="gp-turner">${TURN_ARROW}<g transform="rotate(180)">${TURN_ARROW}</g></g>
+        </g><circle class="gp-plot-well gp-dial-well" r="58"/><g class="gp-dial"><g class="gp-pace" style="animation-duration:${XB_PACE_S}s"><circle class="gp-pace-dot" cx="0" cy="-58" r="17"/></g></g><circle class="gp-dial-dot" r="15"/></svg><figcaption data-way-text></figcaption></figure>
     </div>
-    <div class="gp-roll-say" role="status"></div><p class="gp-roll-tip">Push the stick to the edge and roll it slowly. Don't unplug the controller.</p><div class="gp-acts">${mBtn("stop", "Stop")}</div>`;
+    <div class="gp-roll-say" role="status"></div><p class="gp-roll-tip">Push the stick to the edge and keep up with the moving ring, no faster. Don't unplug the controller.</p><div class="gp-acts">${mBtn("stop", "Stop")}</div>`;
 }
 function paintRoll(m, p) {
   const c = m.card, q = x => c.querySelector(x), first = m.cw < XB_TURNS, at = first ? m.cw : Math.min(XB_TURNS, m.ccw), done = !first && at >= XB_TURNS, off = m.wrong > 0.2 && !done && !m.saving;
   const box = q(".gp-roll"), way = m.saving ? "save" : first ? "cw" : "ccw";
   if (box.dataset.way !== way) box.dataset.way = way;
   box.classList.toggle("gp-off", off);
+  const fast = !off && !done && !m.saving && performance.now() - (m.fastAt || -1e9) < 1500;
+  box.classList.toggle("gp-fast", fast);
   q(".gp-dial-fill").setAttribute("stroke-dasharray", `${at.toFixed(2)} ${XB_TURNS}`);
   const dot = q(".gp-dial-dot"); dot.setAttribute("cx", (clamp(p[0], -1, 1) * 58).toFixed(1)); dot.setAttribute("cy", (clamp(p[1], -1, 1) * 58).toFixed(1));
   setText(q("[data-way-text]"), m.saving ? "Saving" : first ? "Clockwise ↻" : "Counter-clockwise ↺");
-  setText(q(".gp-roll-say"), m.saving ? "Saving…" : off ? "Other way!" : done ? "Almost done, keep rolling" : `${Math.min(XB_TURNS, Math.floor(at + 0.02))} of ${XB_TURNS} turns`);
+  setText(q(".gp-roll-say"), m.saving ? "Saving…" : off ? "Other way!" : fast ? "Slower!" : done ? "Almost done, keep rolling" : `${Math.min(XB_TURNS, Math.floor(at + 0.02))} of ${XB_TURNS} turns`);
   const now = m.step * 2 + (first ? 0 : 1);
   c.querySelectorAll(".gp-steps li").forEach((li, i) => { li.className = i < now ? "gp-did" : i === now ? "gp-doing" : ""; });
 }
@@ -1263,7 +1277,7 @@ function menuHtml(m) {
     case "home": return head("Controller menu", esc(niceName(rec.sig.split("|")[1])) + (calReady(rec) && c.serial ? ` · ${esc(c.serial)}` : "")) + note
         + (c?.trial ? `<div class="gp-note">There's a trial calibration on this controller. It isn't saved yet. ${mBtn("result", "Save or undo it")}</div>` : "")
         + `<div class="gp-rows">` + mRow("calibrate", "1. Calibrate", xb ? "Erases the old one, learns a new one, saves it" : isDs5(rec) ? "Save the current one, quick, full or go back to an old one" : isDs4(rec) ? "Quick, full or undo" : esc(why), { off: !xb && !isSony(rec) })
-        + mRow("firmware", "2. Firmware update", xb ? "Opens Microsoft's app page" : rec.touch ? "Opens Sony's app page" : "Where to get it") + sendRow("3")
+        + mRow("firmware", "2. Firmware update", xb ? "Opens Microsoft's app page" : rec.touch ? "Opens Sony's app page" : "Where to get it") + sendRow("3") + addRow()
         + `</div><div class="gp-acts">${mBtn("close", "Close")}</div>`;
     case "cal": {
       const off = !!why, stale = !off && c.old, no = off || stale, ps4 = isDs4(rec), connect = !rec.touch.dev && !["none", "bt"].includes(rec.touch.st);
@@ -1274,7 +1288,7 @@ function menuHtml(m) {
         + `</div><div class="gp-acts">${mBtn("home", "Back")}</div>`;
     }
     case "alldone": { const v = verdict(rec, "all"); return head("All tests done", `Result: <span class="gp-tag gp-l${v === "FAILED" ? 2 : results(rec).some(r => r.st === "warn") ? 1 : 0}">${v}</span>`)
-        + `<div class="gp-rows">` + mRow("close", "1. Continue testing") + sendRow("2") + mRow("calibrate", "3. Calibrate", !xb && !isSony(rec) ? esc(why) : "", { off: !xb && !isSony(rec) }) + `</div>`; }
+        + `<div class="gp-rows">` + mRow("close", "1. Continue testing") + sendRow("2") + mRow("calibrate", "3. Calibrate", !xb && !isSony(rec) ? esc(why) : "", { off: !xb && !isSony(rec) }) + addRow() + `</div>`; }
     case "after": return head("Calibration saved ✓", "Circularity was cleared, so run it again to check the edges.") + note + nextRows();
     case "xsetup": return xSetupHtml(m, note);
     case "xwarn": return head("Calibrate", "<b>This can't be undone.</b>") + note + `<ul class="gp-list"><li>The old calibration is <b>erased as soon as you start</b>.</li><li>The new one saves by itself. There's no trial and no going back.</li><li>If you stop halfway, that stick runs on factory defaults until you finish.</li></ul><p>Each stick gets ${XB_TURNS} slow turns clockwise, then ${XB_TURNS} the other way. Start with your hands off the sticks.</p>${xReady(rec) ? "" : `<div class="gp-note">${esc(why)}</div>`}${rec.x?.busy ? `<div class="gp-note">An earlier calibration never finished. Unplug the controller and take the batteries out for a few seconds first.</div>` : ""}
@@ -1318,14 +1332,14 @@ function menuHtml(m) {
     case "left": {
       const all = results(rec, m.scope).filter(r => r.open), none = all.filter(r => r.st === "none"), to = sends(rec) ? "Send" : "Download";
       return head(`${all.length} not finished`, "Do you want to keep testing first?") + `<div class="gp-chips">${all.map(r => chip(r.name)).join("")}</div><div class="gp-rows">` + mRow("close", "1. Continue testing")
-        + (none.length ? mRow("untested", `2. ${to} it. Untested = FAIL`, `Shows as "${NO_INPUT}" on the report`, { val: 1 }) + mRow("untested", `3. ${to} it. Untested = POTENTIAL ISSUE`, `Shows as "${MAYBE}" on the report`, { val: 0 }) : mRow("untested", `2. ${to} it anyway`, "", { val: +rec.strict })) + `</div>`;
+        + (none.length ? mRow("untested", `2. ${to} it. Untested = FAIL`, `Shows as "${NO_INPUT}" on the report`, { val: 1 }) + mRow("untested", `3. ${to} it. Untested = POTENTIAL ISSUE`, `Shows as "${MAYBE}" on the report`, { val: 0 }) : mRow("untested", `2. ${to} it anyway`, "", { val: +rec.strict })) + (to === "Download" ? addRow() : "") + `</div>`;
     }
     case "sum": {
       const v = verdict(rec, m.scope), file = !!calFile(rec), snd = sends(rec), go = snd ? "Send" : "Download";
       return head(snd ? "Send to RepairShopr?" : "Download the results?", snd ? `Ticket <b>${ticketName(rec.ticket)}</b>${rec.ticket.subject ? `<br>${esc(rec.ticket.subject)}` : ""}` : "") + (note && note + (app.pdf?.rec === rec ? `<div class="gp-acts gp-tight"><a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a></div>` : ""))
         + `<ul class="gp-list"><li>${m.scope === "sticks" ? "Sticks only" : "All results"}: <span class="gp-tag gp-l${v === "FAILED" ? 2 : v === "PASSED" ? 0 : 1}">${v}</span></li><li>${snd ? "Adds a note to the ticket · PDF report sent for filing" : "Test report (PDF)"}</li>${file && !snd ? `<li>Calibration file</li>` : ""}</ul>`
         + (c?.trial ? `<div class="gp-note"><b>The calibration on this controller isn't saved yet.</b>${wornText(rec) ? `<br>Still off after calibrating:<br>${wornText(rec)}` : ""}</div>` : "")
-        + `<div class="gp-acts">${c?.trial ? mBtn("sendsave", `Save calibration and ${go.toLowerCase()}`, { main: true }) + mBtn("sendgo", `${go} without saving it`) : mBtn("sendgo", go, { main: true })}${mBtn("home", "Back")}</div>`;
+        + `<div class="gp-acts">${c?.trial ? mBtn("sendsave", `Save calibration and ${go.toLowerCase()}`, { main: true }) + mBtn("sendgo", `${go} without saving it`) : mBtn("sendgo", go, { main: true })}${canAdd(rec) ? mBtn("addticket", "Upload to a ticket instead") : ""}${mBtn("home", "Back")}</div>`;
     }
     case "sent": return head("Sent ✓", `The results are on ticket <b>${ticketName(rec.ticket)}</b>.`) + (m.warn ? `<div class="gp-note">${esc(m.warn)}</div>` : "") + `<div class="gp-acts">${mBtn("close", "Close", { main: true })}${app.pdf ? `<a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a>` : ""}</div>`;
     case "done": return head("Done ✓") + `<ul class="gp-list">${m.files.map(f => `<li>${esc(f)}</li>`).join("")}</ul><p class="gp-dim">Files missing? Chrome may be asking to allow more than one download, near the address bar.</p><div class="gp-acts">${mBtn("close", "Close", { main: true })}${app.pdf ? `<a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a>` : ""}</div>`;
@@ -1333,7 +1347,7 @@ function menuHtml(m) {
   return "";
 }
 const sendRow = (n, scope = "all") => (sends(menuRec()) ? mRow("send", `${n}. Send ${scope === "sticks" ? "joystick results only" : "results"} to RepairShopr`, `Ticket ${ticketName(menuRec().ticket)}`, { val: scope }) : mRow("send", `${n}. Download ${scope === "sticks" ? "joystick results only" : "results"}`, "PDF", { val: scope }));
-const nextRows = () => `<div class="gp-rows gp-next">${mRow("close", "1. Continue testing")}${sendRow("2").replace("Send results", "Send all results").replace("Download results", "Download all results")}${sendRow("3", "sticks")}</div>`;
+const nextRows = () => `<div class="gp-rows gp-next">${mRow("close", "1. Continue testing")}${sendRow("2").replace("Send results", "Send all results").replace("Download results", "Download all results")}${sendRow("3", "sticks")}${addRow()}</div>`;
 function ticketHtml(m) {
   const note = m.note ? `<div class="gp-note" role="status">${esc(m.note)}</div>` : "", t = m.found, r = m.rs || { st: "loading", list: [] };
   if (m.scr === "tcheck") return `<h3>Is this the right ticket?</h3><div class="gp-found"><b>${ticketName(t)}</b><span>${esc([t.subject, t.status].filter(Boolean).join(" · "))}</span></div><div class="gp-acts">${mBtn("tyes", "Yes, use it", { main: true })}${mBtn("ticket", "No, go back")}</div>`;
@@ -1342,7 +1356,7 @@ function ticketHtml(m) {
       : r.list.length ? `<div class="gp-rows gp-pickme">${r.list.map((x, i) => mRow("tpick", ticketName(x) + (menuRec()?.ticket?.number === x.number ? " ✓" : ""), esc([x.subject, x.status].filter(Boolean).join(" · ")), { val: i })).join("")}</div>` : `<p class="gp-dim">No open Game Controller tickets right now.</p>`)
     + `<div class="gp-num"><label>Or type a ticket number<input data-num id="gp-num" data-draft="1" inputmode="numeric" autocomplete="off" maxlength="11" value="${esc(m.num)}"></label>
       <div class="gp-keypad" role="group" aria-label="Number pad">${[..."789456123"].map(d => mBtn("tkey", d, { val: d })).join("")}${mBtn("tkey", "⌫", { val: "back" })}${mBtn("tkey", "0", { val: 0 })}${mBtn("tfind", "OK")}</div></div>
-      <div class="gp-acts">${mBtn("tskip", "Skip: download results instead")}</div>`;
+      <div class="gp-acts">${mBtn("tskip", "Skip: download results instead", { main: true })}</div>`;
 }
 const miniStick = (k, corner) => `<div class="gp-mini" data-mini="${k}"><svg viewBox="-112 -112 224 224" aria-hidden="true"><circle class="gp-plot-well" r="100"/><circle class="gp-plot-ring" r="100"/>${corner ? `<circle class="gp-aim" cx="${corner[1] * 66}" cy="${corner[2] * 66}" r="20"/>` : ""}<circle class="gp-plot-dot" r="10"/></svg><b>${k ? "Right" : "Left"}</b><span></span></div>`;
 
@@ -1365,6 +1379,7 @@ function menuAct(act, val) {
     case "sendsave": return void sendAll(m, true);
     case "ticket": if (m.scr === "sum") m.next = "sum"; return askTicket(m);
     case "treload": loadTickets(m); m.v++; return;
+    case "addticket": if (!canAdd(rec)) return; m.next = m.scr; return askTicket(m);   // back to this screen afterwards, now with Send
     case "tpick": return gotTicket(m, m.rs.list[val]);
     case "tyes": return gotTicket(m, m.found);
     case "tfind": return void findNumber(m);
@@ -1372,7 +1387,7 @@ function menuAct(act, val) {
     case "tskip": {                                                // skipped: this controller downloads its results instead, until it's replugged
       const r = m.rec || m.forRec; if (r && r.ticket === undefined) r.ticket = null; app.view = null;
       if (!m.rec) return closeMenu();
-      const n = m.next; m.next = ""; return n === "send" ? startSend(m) : show(m, "home");
+      const n = m.next; m.next = ""; return n === "send" ? startSend(m) : show(m, n || "home");
     }
     case "firmware": loadLatest(m); return show(m, act);
     case "connect": if (!needsMouse()) askTouch(rec.touch).then(() => m.v++); return;
@@ -1602,6 +1617,7 @@ function onClick(ev) {
   const rec = app.recs.get(app.sel);
   switch (b.dataset.act) {
     case "pick": app.sel = +b.dataset.pad; break;
+    case "addticket": addTicketFor(rec); break;
     case "mode": if (rec) rec.mode = b.dataset.mode; break;
     case "pulse": {
       if (rec) rec.pulse = pulseOf(b.dataset.kind);
@@ -1648,12 +1664,18 @@ function onKey(ev) {
   if (ev.key === "Escape" && app?.menu && app.el.isConnected) { ev.preventDefault(); menuBack(app.menu); }
 }
 function onHide() { if (document.hidden) stopAll(); }
-// Fit on one screen: if the tester is taller than the window, shrink all of it (zoom) until it fits — never below 55%.
+// Fit on one screen. First the controller drawing gives up height (keeping its shape, down to 320 px tall) so the side
+// panels keep their normal size; only if it still doesn't fit (small screens) does everything shrink (zoom, never below 55%).
 function fitScreen() {
   const el = app?.el; if (!el || !el.isConnected) return;
-  const was = el.style.zoom; el.style.zoom = "";
-  const h = el.getBoundingClientRect().height;                     // natural height (measured with no zoom; nothing is painted in between)
+  const was = el.style.zoom, pad = el.querySelector(".gp-center .gp-pad");
+  el.style.zoom = ""; if (pad) pad.style.maxWidth = "";           // measure at natural size (nothing is painted in between)
   const room = window.innerHeight - 12;
+  let h = el.getBoundingClientRect().height;
+  if (pad && h > room) {
+    const r = pad.getBoundingClientRect(), want = Math.max(320, r.height - (h - room));
+    if (want < r.height - 1) { pad.style.maxWidth = `${Math.floor(r.width * want / r.height)}px`; h = el.getBoundingClientRect().height; }
+  }
   let z = h > 0 ? Math.max(0.55, Math.min(1, room / h)) : 1;
   el.style.zoom = z < 0.995 ? z.toFixed(3) : "";
   for (let i = 0; i < 2 && el.style.zoom; i++) {                    // some parts don't shrink exactly in step: measure again and correct

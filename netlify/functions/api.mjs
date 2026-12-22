@@ -3,8 +3,8 @@
 // (optional: RS_SUBDOMAIN, SHOP_TZ).
 import crypto from "node:crypto";
 import { db } from "../../lib/db.mjs";
-import { signToken, verifyToken, signSetupToken, verifySetupToken, signPublicToken, verifyPublicToken } from "../../lib/auth.mjs";
-import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
+import { signToken, verifyToken, signPublicToken, verifyPublicToken } from "../../lib/auth.mjs";
+import { pinPeople, passwordLogin, pinLogin, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
          publicAccessInfo, setPublicPin, publicLogin, publicStillOn } from "../../lib/signin.mjs";
 import { today, shopDate, shopOffset, shopTimeOfDay, startOfShopDayISO } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS, subOk } from "../../lib/booktime.mjs";
@@ -70,13 +70,7 @@ export default async (req, context) => {
       const who = { ip: context?.ip || req.headers.get("x-nf-client-connection-ip") || "unknown", ua: req.headers.get("user-agent") || "" };
       if (req.method === "GET" && route === "/login/people") return json(await pinPeople(url.searchParams.get("device")));
       const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-      if (req.method === "POST" && route === "/login") { const r = await oldPinCheck(b, who); return json({ setupToken: signSetupToken(r.personId), name: r.name, username: r.username, canSetEmail: r.canSetEmail }); }
-      if (req.method === "POST" && route === "/login/setup") {
-        const pid = verifySetupToken(b.setupToken);
-        if (!pid) throw new HttpError(401, "Setup timed out — enter your old PIN again");
-        await finishSetup(pid, b, who);
-        return json({ token: signToken(pid), personId: pid });
-      }
+      // (The old 4-digit PIN sign-in and its first-time setup are gone: everyone signs in with email + password, then a 6-digit PIN.)
       if (req.method === "POST" && route === "/login/password") { const r = await passwordLogin(b, who); return json({ token: signToken(r.personId), ...r }); }
       if (req.method === "POST" && route === "/login/pin") { const r = await pinLogin(b, who); return json(r.public ? { token: signPublicToken(), public: true } : { token: signToken(r.personId), ...r }); }
       if (req.method === "POST" && route === "/login/public") { await publicLogin(b, who); return json({ token: signPublicToken(), public: true }); }
@@ -192,7 +186,6 @@ export default async (req, context) => {
           case "/admin/queue-statuses":     return json(await setSetting("queue_statuses", (body.statuses || []).map(String).slice(0, 50)));
           case "/admin/person":             return json(await upsertPerson(me, body));
           case "/admin/person-delete":      return json(await deletePerson(me, body));
-          case "/admin/pin":                return json(await setPin(body));
           case "/admin/person-key":         return json(await setPersonKey(body));
           case "/admin/default-key":        return json(await setDefaultKey(body));
           case "/admin/credentials":        return json(await adminCredentials(body));
@@ -2008,15 +2001,6 @@ async function upsertPerson(me, b) {
   if (b.active !== undefined) {
     if (p.id === me.id && !b.active) throw new HttpError(400, "You can't deactivate yourself");
     await sql`update people set active = ${!!b.active} where id = ${p.id}`;
-  }
-  return { ok: true };
-}
-
-async function setPin({ personId, pin }) {
-  try {
-    await db()`select set_pin(${personId}, ${String(pin || "")})`;
-  } catch (e) {
-    throw new HttpError(400, e.message.replace(/^.*?ERROR:\s*/, ""));
   }
   return { ok: true };
 }
