@@ -265,7 +265,13 @@ function sampleStick(s, g, now, rec) {
   if (s.last) { let d = a - s.last.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; s.roll += Math.abs(d) / (2 * Math.PI); }
   s.last = { bin, r, a };
   // two full turns that touched every direction, or five that couldn't (a dead direction). More rolling can only improve it.
-  if (s.roll >= 2 && (s.bins.every(Boolean) || s.roll >= 5)) { s.round = roundOf(s.bins); if (!s.rolled) { s.rolled = true; s.flash = { at: now, level: s.round.level }; } }
+  // The flash shows the verdict. Rolling on can still improve it, so when the verdict changes, flash again in the new color
+  // (otherwise a first red/yellow flash could be followed by a Good result).
+  if (s.roll >= 2 && (s.bins.every(Boolean) || s.roll >= 5)) {
+    const was = s.round?.level;
+    s.round = roundOf(s.bins);
+    if (!s.rolled || s.round.level !== was) { s.rolled = true; s.flash = { at: now, level: s.round.level }; }
+  }
 }
 // Zero test result. Middle value of all readings, minus the last half second (a thumb coming in to click the sticks).
 function zeroOf(s, end) {
@@ -587,8 +593,8 @@ function buildBody(g, rec) {
       <button type="button" class="btn small" data-act="menu">Menu${isSony(rec) || isXb(rec) ? " / Calibrate" : ""}</button>
       ${rec.usb ? `<button type="button" class="btn small" data-act="giveback">Give back to Windows</button>` : ""}
       <button type="button" class="btn small" data-act="reset">Reset results</button>
-      <span class="gp-pdf"><button type="button" class="btn small ${app.send ? "" : "primary"}" data-act="pdf">Download PDF</button>
-        ${app.send ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : ""}
+      <span class="gp-pdf"><button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button>
+        ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : ""}
         <label><input type="checkbox" data-strict ${rec.strict ? "checked" : ""}> Untested = FAILED</label></span>
     </div>
     <div class="gp-trial"></div><div class="gp-dl"></div>
@@ -762,8 +768,14 @@ function tick(now) {
   if (!g && list.length) { g = list[0]; app.sel = g.index; }
   if (!g) app.sel = null;
   paintTicket(); paintTabs(list);
+  if (g) openTicket(app.recs.get(g.index));                       // first thing for each newly plugged-in controller: which ticket?
   const view = g ? sig(g) + "|" + app.recs.get(g.index).sticks.map(s => s && s.x + "/" + s.y) + "|" + app.recs.get(g.index).pick : "empty|" + app.lost;
-  if (app.view !== view) { app.view = view; g ? buildBody(g, app.recs.get(g.index)) : buildEmpty(); }
+  if (app.view !== view) {
+    const was = app.view; app.view = view; g ? buildBody(g, app.recs.get(g.index)) : buildEmpty();
+    fitScreen();
+    if (g && (!was || was.startsWith("empty|"))) app.root.scrollIntoView({ block: "start" });   // a controller just showed up: bring the tester into view
+  }
+  if (now - (app.fitAt || 0) > 1000) { app.fitAt = now; fitScreen(); }
   if (g) paint(g, app.recs.get(g.index));
   paintHold(app.recs.get(app.sel), now);
   paintMenu(now);
@@ -996,7 +1008,10 @@ async function loadTickets(m) {
   if (!m.closed && !m.busy && m.scr === "ticket") m.v++;
 }
 function askTicket(m) { show(m, "ticket"); if (m.rs?.st !== "loading") loadTickets(m); }
-function openTicket() { if (!app.send || app.menu) return; const rec = app.recs.get(app.sel); askTicket(addMenu(null, "ticket")); if (rec) rec.pulse = null; }
+function openTicket(rec = curRec()) {
+  if (!app.send || app.menu || !rec || rec.ticket !== undefined) return;
+  const m = addMenu(null, "ticket"); m.forRec = rec; rec.pulse = null; askTicket(m);
+}
 async function findNumber(m) {
   const num = m.num.trim().replace(/^#/, ""), me = app;
   if (!/^\d{1,10}$/.test(num)) return show(m, "ticket", "Type a ticket number first. Digits only.");
@@ -1006,19 +1021,27 @@ async function findNumber(m) {
   catch (e) { if (!m.closed) show(m, "ticket", `Couldn't look up #${num}: ${e.message}`); }
 }
 function gotTicket(m, t) {
-  app.ticket = cleanTicket(t);
+  const r = m.rec || m.forRec; if (r) r.ticket = cleanTicket(t); app.view = null;
   if (m.next && m.rec) { const n = m.next; m.next = ""; return n === "send" ? startSend(m) : show(m, n); }
   closeMenu();
 }
 const ticketName = t => `#${esc(t.number)}${t.customer ? " " + esc(t.customer) : ""}`;
+// Each plugged-in controller has its own ticket: rec.ticket = undefined (not asked yet), null (skipped: everything downloads
+// instead), or the ticket — locked until that controller is unplugged. Any unplug (even the same one back in) asks again.
+// An Xbox controller changing hands with the helper is not an unplug: its ticket is carried over with its results.
+const sends = rec => !!(app.send && rec?.ticket);
+const curRec = () => app.recs.get(app.sel) || null;
+const menuRec = () => app.menu?.rec || app.menu?.forRec || curRec();
 function paintTicket() {
-  app.strip.hidden = !app.send; if (!app.send) return;
-  const t = app.ticket;
-  setHtml(app.strip, t ? `🎫 <b>${ticketName(t)}</b><span>${esc(t.subject)}</span><button type="button" class="btn small" data-act="ticket">Change ticket</button>` : `🎫 <span>No ticket picked</span><button type="button" class="btn small" data-act="ticket">Pick a ticket</button>`);
+  const rec = curRec();
+  app.strip.hidden = !app.send || !rec; if (app.strip.hidden) return;
+  const t = rec.ticket;
+  setHtml(app.strip, t ? `🎫 <b>${ticketName(t)}</b><span>${esc(t.subject)}</span>`
+    : t === null ? `🎫 <span>No ticket: results download instead. Unplug and replug the controller to pick one.</span>` : `🎫 <span>Waiting for a ticket…</span>`);
 }
 // Send: a ticket first, then a second look at anything that isn't finished, then one last check.
 function startSend(m) {
-  if (app.send && !app.ticket) { m.next = "send"; return askTicket(m); }
+  if (app.send && m.rec && m.rec.ticket === undefined) { m.next = "send"; return askTicket(m); }
   m.key = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;                         // same key on Try again, so the toolkit can tell a repeat
   show(m, results(m.rec, m.scope).some(r => r.open) ? "left" : "sum");
 }
@@ -1046,11 +1069,11 @@ async function sendAll(m, keep) {
   if (keep && calReady(rec) && rec.cal.trial) { try { await doSave(m); } catch (e) { return show(m, "sum", `Stopped, nothing was sent. Saving to the controller failed: ${e.message}`); } if (m.closed) return; }
   try {
     const cal = calFile(rec), pdf = makeReport(g, rec, m.scope), files = [pdf, ...(cal ? [cal] : [])].map(f => ({ name: f.name, type: f.blob.type, blob: f.blob }));
-    if (!me.send) {
+    if (!sends(rec)) {
       download(pdf.blob, pdf.name); if (cal) { busy(m, "Downloading…"); await calWait(400); download(cal.blob, cal.name); }
       m.files = files.map(f => f.name); return show(m, "done");
     }
-    const t = me.ticket; busy(m, `Sending to ticket #${t.number}…`);
+    const t = rec.ticket; busy(m, `Sending to ticket #${t.number}…`);
     const r = await inTime(Promise.resolve(me.send({ key: m.key, ticket: t.number, ticketId: t.id, subject: `Controller test: ${verdict(rec, m.scope)}`, note: noteText(g, rec, m.scope), files, results: resultData(g, rec, m.scope) })), SEND_MS, "The toolkit didn't answer. Check the ticket before sending again");
     m.warn = r?.warning ? String(r.warning) : "";
     if (app !== me) return; if (m.closed) return me.toast(`Results sent to ticket #${t.number}`); m.files = files.map(f => f.name); show(m, "sent");
@@ -1063,7 +1086,7 @@ const XB_TURNS = 6, isXb = rec => rec.auto === "xbox" && !rec.odd, xReady = rec 
 const SWAP_MS = 125000;                                            // how long a controller may take to change hands
 // While it's borrowed, Windows' version of the controller disappears and ours takes its place (and the other way around). Keep the results.
 function carryResults(rec) {
-  app.carry = { until: performance.now() + SWAP_MS, x: xReady(rec) ? rec.x : null, strict: rec.strict, mode: rec.mode, inputs: Object.fromEntries(rec.inputs.map(q => [q.role, [q.count, q.max]])),
+  app.carry = { until: performance.now() + SWAP_MS, ticket: rec.ticket, x: xReady(rec) ? rec.x : null, strict: rec.strict, mode: rec.mode, inputs: Object.fromEntries(rec.inputs.map(q => [q.role, [q.count, q.max]])),
     sticks: rec.sticks.map(s => s && { zero: s.zero, round: s.round, bins: s.bins, roll: s.roll }) };
 }
 function takeCarried(rec) {
@@ -1071,7 +1094,7 @@ function takeCarried(rec) {
   app.carry = null; if (performance.now() > c.until) return;
   for (const q of rec.inputs) if (c.inputs[q.role]) [q.count, q.max] = c.inputs[q.role];
   rec.sticks.forEach((s, k) => { if (s && c.sticks[k]) Object.assign(s, c.sticks[k]); });
-  rec.strict = c.strict; rec.mode = c.mode; rec.x = c.x;
+  rec.strict = c.strict; rec.mode = c.mode; rec.x = c.x; rec.ticket = c.ticket;
   rec.mute = true;                                                 // the button that started this may still be down
 }
 // Is the helper there, and is a controller on the cable? Then go straight on; otherwise show the setup steps.
@@ -1293,33 +1316,33 @@ function menuHtml(m) {
           : `<p>Updates for this controller come from its maker's own app, or from the console it belongs to.</p><div class="gp-acts">`) + mBtn("home", "Back") + `</div>`;
     }
     case "left": {
-      const all = results(rec, m.scope).filter(r => r.open), none = all.filter(r => r.st === "none"), to = app.send ? "Send" : "Download";
+      const all = results(rec, m.scope).filter(r => r.open), none = all.filter(r => r.st === "none"), to = sends(rec) ? "Send" : "Download";
       return head(`${all.length} not finished`, "Do you want to keep testing first?") + `<div class="gp-chips">${all.map(r => chip(r.name)).join("")}</div><div class="gp-rows">` + mRow("close", "1. Continue testing")
         + (none.length ? mRow("untested", `2. ${to} it. Untested = FAIL`, `Shows as "${NO_INPUT}" on the report`, { val: 1 }) + mRow("untested", `3. ${to} it. Untested = POTENTIAL ISSUE`, `Shows as "${MAYBE}" on the report`, { val: 0 }) : mRow("untested", `2. ${to} it anyway`, "", { val: +rec.strict })) + `</div>`;
     }
     case "sum": {
-      const v = verdict(rec, m.scope), file = !!calFile(rec), go = app.send ? "Send" : "Download";
-      return head(app.send ? "Send to RepairShopr?" : "Download the results?", app.send ? `Ticket <b>${ticketName(app.ticket)}</b>${app.ticket.subject ? `<br>${esc(app.ticket.subject)}` : ""}` : "") + (note && note + (app.pdf?.rec === rec ? `<div class="gp-acts gp-tight"><a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a></div>` : ""))
-        + `<ul class="gp-list"><li>${m.scope === "sticks" ? "Sticks only" : "All results"}: <span class="gp-tag gp-l${v === "FAILED" ? 2 : v === "PASSED" ? 0 : 1}">${v}</span></li><li>${app.send ? "Adds a note, with the report attached (PDF)" : "Test report (PDF)"}</li>${file ? `<li>Calibration file${app.send ? " attached" : ""}</li>` : ""}</ul>`
+      const v = verdict(rec, m.scope), file = !!calFile(rec), snd = sends(rec), go = snd ? "Send" : "Download";
+      return head(snd ? "Send to RepairShopr?" : "Download the results?", snd ? `Ticket <b>${ticketName(rec.ticket)}</b>${rec.ticket.subject ? `<br>${esc(rec.ticket.subject)}` : ""}` : "") + (note && note + (app.pdf?.rec === rec ? `<div class="gp-acts gp-tight"><a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a></div>` : ""))
+        + `<ul class="gp-list"><li>${m.scope === "sticks" ? "Sticks only" : "All results"}: <span class="gp-tag gp-l${v === "FAILED" ? 2 : v === "PASSED" ? 0 : 1}">${v}</span></li><li>${snd ? "Adds a note to the ticket · PDF report sent for filing" : "Test report (PDF)"}</li>${file && !snd ? `<li>Calibration file</li>` : ""}</ul>`
         + (c?.trial ? `<div class="gp-note"><b>The calibration on this controller isn't saved yet.</b>${wornText(rec) ? `<br>Still off after calibrating:<br>${wornText(rec)}` : ""}</div>` : "")
-        + `<div class="gp-acts">${c?.trial ? mBtn("sendsave", `Save calibration and ${go.toLowerCase()}`, { main: true }) + mBtn("sendgo", `${go} without saving it`) : mBtn("sendgo", go, { main: true })}${app.send ? mBtn("ticket", "Change ticket") : ""}${mBtn("home", "Back")}</div>`;
+        + `<div class="gp-acts">${c?.trial ? mBtn("sendsave", `Save calibration and ${go.toLowerCase()}`, { main: true }) + mBtn("sendgo", `${go} without saving it`) : mBtn("sendgo", go, { main: true })}${mBtn("home", "Back")}</div>`;
     }
-    case "sent": return head("Sent ✓", `The results are on ticket <b>${ticketName(app.ticket)}</b>.`) + (m.warn ? `<div class="gp-note">${esc(m.warn)}</div>` : "") + `<div class="gp-acts">${mBtn("close", "Close", { main: true })}${mBtn("nexttick", "Pick another ticket")}${app.pdf ? `<a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a>` : ""}</div>`;
+    case "sent": return head("Sent ✓", `The results are on ticket <b>${ticketName(rec.ticket)}</b>.`) + (m.warn ? `<div class="gp-note">${esc(m.warn)}</div>` : "") + `<div class="gp-acts">${mBtn("close", "Close", { main: true })}${app.pdf ? `<a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a>` : ""}</div>`;
     case "done": return head("Done ✓") + `<ul class="gp-list">${m.files.map(f => `<li>${esc(f)}</li>`).join("")}</ul><p class="gp-dim">Files missing? Chrome may be asking to allow more than one download, near the address bar.</p><div class="gp-acts">${mBtn("close", "Close", { main: true })}${app.pdf ? `<a class="btn" href="${app.pdf.url}" target="_blank" rel="noopener">Open the PDF</a>` : ""}</div>`;
   }
   return "";
 }
-const sendRow = (n, scope = "all") => (app.send ? mRow("send", `${n}. Send ${scope === "sticks" ? "joystick results only" : "results"} to RepairShopr`, app.ticket ? `Ticket ${ticketName(app.ticket)}` : "Asks which ticket", { val: scope }) : mRow("send", `${n}. Download ${scope === "sticks" ? "joystick results only" : "results"}`, "PDF", { val: scope }));
+const sendRow = (n, scope = "all") => (sends(menuRec()) ? mRow("send", `${n}. Send ${scope === "sticks" ? "joystick results only" : "results"} to RepairShopr`, `Ticket ${ticketName(menuRec().ticket)}`, { val: scope }) : mRow("send", `${n}. Download ${scope === "sticks" ? "joystick results only" : "results"}`, "PDF", { val: scope }));
 const nextRows = () => `<div class="gp-rows gp-next">${mRow("close", "1. Continue testing")}${sendRow("2").replace("Send results", "Send all results").replace("Download results", "Download all results")}${sendRow("3", "sticks")}</div>`;
 function ticketHtml(m) {
   const note = m.note ? `<div class="gp-note" role="status">${esc(m.note)}</div>` : "", t = m.found, r = m.rs || { st: "loading", list: [] };
   if (m.scr === "tcheck") return `<h3>Is this the right ticket?</h3><div class="gp-found"><b>${ticketName(t)}</b><span>${esc([t.subject, t.status].filter(Boolean).join(" · "))}</span></div><div class="gp-acts">${mBtn("tyes", "Yes, use it", { main: true })}${mBtn("ticket", "No, go back")}</div>`;
   return `<h3>Which ticket is this for?</h3>${note}` + (r.st === "loading" ? `<div class="gp-wait gp-tight" role="status"><i class="gp-spin"></i><b>Getting the open Game Controller tickets…</b></div>`
       : r.st === "bad" ? `<div class="gp-note">Couldn't get the ticket list: ${esc(r.why)} ${mBtn("treload", "Try again")}</div>`
-      : r.list.length ? `<div class="gp-rows gp-pickme">${r.list.map((x, i) => mRow("tpick", ticketName(x) + (app.ticket?.number === x.number ? " ✓" : ""), esc([x.subject, x.status].filter(Boolean).join(" · ")), { val: i })).join("")}</div>` : `<p class="gp-dim">No open Game Controller tickets right now.</p>`)
+      : r.list.length ? `<div class="gp-rows gp-pickme">${r.list.map((x, i) => mRow("tpick", ticketName(x) + (menuRec()?.ticket?.number === x.number ? " ✓" : ""), esc([x.subject, x.status].filter(Boolean).join(" · ")), { val: i })).join("")}</div>` : `<p class="gp-dim">No open Game Controller tickets right now.</p>`)
     + `<div class="gp-num"><label>Or type a ticket number<input data-num id="gp-num" data-draft="1" inputmode="numeric" autocomplete="off" maxlength="11" value="${esc(m.num)}"></label>
       <div class="gp-keypad" role="group" aria-label="Number pad">${[..."789456123"].map(d => mBtn("tkey", d, { val: d })).join("")}${mBtn("tkey", "⌫", { val: "back" })}${mBtn("tkey", "0", { val: 0 })}${mBtn("tfind", "OK")}</div></div>
-      <div class="gp-acts">${mBtn("tskip", m.rec ? "Cancel" : "Skip for now")}</div>`;
+      <div class="gp-acts">${mBtn("tskip", "Skip: download results instead")}</div>`;
 }
 const miniStick = (k, corner) => `<div class="gp-mini" data-mini="${k}"><svg viewBox="-112 -112 224 224" aria-hidden="true"><circle class="gp-plot-well" r="100"/><circle class="gp-plot-ring" r="100"/>${corner ? `<circle class="gp-aim" cx="${corner[1] * 66}" cy="${corner[2] * 66}" r="20"/>` : ""}<circle class="gp-plot-dot" r="10"/></svg><b>${k ? "Right" : "Left"}</b><span></span></div>`;
 
@@ -1341,13 +1364,16 @@ function menuAct(act, val) {
     case "sendgo": return void sendAll(m, false);
     case "sendsave": return void sendAll(m, true);
     case "ticket": if (m.scr === "sum") m.next = "sum"; return askTicket(m);
-    case "nexttick": app.ticket = null; closeMenu(); return openTicket();
     case "treload": loadTickets(m); m.v++; return;
     case "tpick": return gotTicket(m, m.rs.list[val]);
     case "tyes": return gotTicket(m, m.found);
     case "tfind": return void findNumber(m);
     case "tkey": { m.num = val === "back" ? m.num.slice(0, -1) : (m.num + val).slice(0, 10); const e = m.card.querySelector("[data-num]"); if (e) e.value = m.num; return; }
-    case "tskip": if (!m.rec) return closeMenu(); { const back = m.next && app.ticket ? "sum" : "home"; m.next = ""; return show(m, back); }
+    case "tskip": {                                                // skipped: this controller downloads its results instead, until it's replugged
+      const r = m.rec || m.forRec; if (r && r.ticket === undefined) r.ticket = null; app.view = null;
+      if (!m.rec) return closeMenu();
+      const n = m.next; m.next = ""; return n === "send" ? startSend(m) : show(m, "home");
+    }
     case "firmware": loadLatest(m); return show(m, act);
     case "connect": if (!needsMouse()) askTouch(rec.touch).then(() => m.v++); return;
     case "savefile": return show(m, "cal", `Downloaded: ${saveCalFile(rec.cal)}`);
@@ -1622,6 +1648,21 @@ function onKey(ev) {
   if (ev.key === "Escape" && app?.menu && app.el.isConnected) { ev.preventDefault(); menuBack(app.menu); }
 }
 function onHide() { if (document.hidden) stopAll(); }
+// Fit on one screen: if the tester is taller than the window, shrink all of it (zoom) until it fits — never below 55%.
+function fitScreen() {
+  const el = app?.el; if (!el || !el.isConnected) return;
+  const was = el.style.zoom; el.style.zoom = "";
+  const h = el.getBoundingClientRect().height;                     // natural height (measured with no zoom; nothing is painted in between)
+  const room = window.innerHeight - 12;
+  let z = h > 0 ? Math.max(0.55, Math.min(1, room / h)) : 1;
+  el.style.zoom = z < 0.995 ? z.toFixed(3) : "";
+  for (let i = 0; i < 2 && el.style.zoom; i++) {                    // some parts don't shrink exactly in step: measure again and correct
+    const got = el.getBoundingClientRect().height; if (got <= room + 0.5) break;
+    z = Math.max(0.55, z * room / got - 0.002); el.style.zoom = z.toFixed(3);
+  }
+  if (el.style.zoom !== was && app.view && !app.view.startsWith("empty|") && el.getBoundingClientRect().top < 0) app.root.scrollIntoView({ block: "start" });
+}
+function onResize() { if (app) { app.fitAt = 0; fitScreen(); } }
 
 /* ---------- contract ---------- */
 export async function mount(root, ctx = {}) {
@@ -1639,8 +1680,8 @@ export async function mount(root, ctx = {}) {
   document.addEventListener("keydown", onKey);
   window.addEventListener("gamepaddisconnected", onGone);
   document.addEventListener("visibilitychange", onHide);
-  app.raf = requestAnimationFrame(tick);
-  if (app.send) openTicket();                                      // first thing: which ticket is this for?
+  app.raf = requestAnimationFrame(tick);                            // a controller that's plugged in gets asked for its ticket (see tick)
+  window.addEventListener("resize", onResize);
 }
 const rsFrom = ctx => { const f = k => (!ctx.publicMode && typeof ctx.sendResults === "function" && typeof ctx[k] === "function" ? ctx[k] : null); return { send: f("sendResults"), tickets: f("tickets"), find: f("findTicket") }; };
 export async function unmount() {
@@ -1651,6 +1692,7 @@ export async function unmount() {
   cancelAnimationFrame(a.raf);
   window.removeEventListener("gamepaddisconnected", onGone);
   document.removeEventListener("visibilitychange", onHide); document.removeEventListener("keydown", onKey);
+  window.removeEventListener("resize", onResize);
   for (const rec of a.recs.values()) closeTouch(rec.touch);
   for (const x of [...a.usb]) { x.onlost = null; x.close(); }
   a.el.remove();

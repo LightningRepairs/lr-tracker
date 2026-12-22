@@ -1121,7 +1121,8 @@ async function controllerResults(me, b = {}) {
     }
     if (!already) {
       await sql`update controller_uploads set updated_at = now() where key = ${key}`;
-      try { await postComment(t.id, me.name, `${note}\n\nRef ${ref}`, keyFor(me), String(b.subject || "Controller test")); }
+      const pdfLine = pdf ? "\n\nPDF of test results will be uploaded shortly." : "";
+      try { await postComment(t.id, me.name, `${note}${pdfLine}\n\nRef ${ref}`, keyFor(me), String(b.subject || "Controller test")); }
       catch (e) {
         await sql`delete from controller_uploads where key = ${key} and not note_posted`;   // nothing went out: Send again starts clean
         throw new HttpError(502, `RepairShopr didn't take the note: ${e.message}`);
