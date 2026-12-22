@@ -241,9 +241,9 @@
 .gp-card .gp-strict { margin-top: 12px; }
 .gp-list { margin: 6px 0 12px; padding-left: 20px; line-height: 1.7; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .gp-spin { animation-duration: 3s; } }
-.gp-dl { margin-bottom: 10px; font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .gp-dl:empty { display: none; }
-.gp-dl .btn { margin-left: 6px; text-decoration: none; }
+.gp-dl .btn { text-decoration: none; }
+.gp-prog .gp-alert { flex: none; }
 .gp-set { margin-top: 12px; }
 .gp-set .gp-acts { margin-top: 6px; gap: 8px; }
 .gp-round { font-size: 12.5px; font-weight: 600; line-height: 1.4; }

@@ -588,17 +588,16 @@ function buildBody(g, rec) {
     <div class="gp-head">
       <div class="gp-title"><b class="gp-name">${esc(niceName(g.id))}</b>
         <span class="meter-note">${ids ? `USB ID ${ids.vid}:${ids.pid} · ` : ""}${g.buttons.length} buttons · ${g.axes.length} axes</span></div>
-      <span class="gp-alert" role="status"></span>
       <label class="gp-pick">Layout <select class="setting-select" data-layout>${opt("", `Auto (${LAYOUTS[rec.auto]?.name || "Numbered list"})`)}${Object.entries(LAYOUTS).map(([k, l]) => opt(k, l.name)).join("")}${opt("list", "Numbered list")}</select></label>
       <button type="button" class="btn small" data-act="menu">Menu${isSony(rec) || isXb(rec) ? " / Calibrate" : ""}</button>
       ${rec.usb ? `<button type="button" class="btn small" data-act="giveback">Give back to Windows</button>` : ""}
       <button type="button" class="btn small" data-act="reset">Reset results</button>
-      <span class="gp-pdf">${canAdd(rec) ? `<button type="button" class="btn small" data-act="addticket">Connect to a ticket</button>` : ""}<button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button>
+      <span class="gp-pdf">${canAdd(rec) ? `<button type="button" class="btn small" data-act="addticket">Connect to a ticket</button>` : ""}<button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button><span class="gp-dl"></span>
         ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : ""}
         <label><input type="checkbox" data-strict ${rec.strict ? "checked" : ""}> Untested = FAILED</label></span>
     </div>
-    <div class="gp-trial"></div><div class="gp-dl"></div>
-    <div class="gp-prog"><div class="gp-prog-track" role="progressbar" aria-label="Tested" aria-valuemin="0"><i></i></div><span class="gp-prog-text"></span></div>
+    <div class="gp-trial"></div>
+    <div class="gp-prog"><div class="gp-prog-track" role="progressbar" aria-label="Tested" aria-valuemin="0"><i></i></div><span class="gp-alert" role="status"></span><span class="gp-prog-text"></span></div>
     <div class="gp-last"><div class="gp-ghost" aria-hidden="true">${ghost(rec)}</div><div class="gp-todos" aria-label="Left to test"></div></div>
     ${rec.flat && rec.pick === "" ? `<div class="gp-note">This doesn't look like a handheld controller, so everything is shown by number. If it is one, pick a drawing under Layout.</div>` : ""}
     ${rec.guess && key !== "list" ? `<div class="gp-note">Controller not recognized, so button positions are a guess. Go by the B numbers, or switch Layout to Numbered list.</div>` : ""}
@@ -715,7 +714,7 @@ function paint(g, rec) {
   const bad = rec.sticks.map((s, k) => (s?.zero?.level === 2 ? (k ? "Right" : "Left") : "")).filter(Boolean);
   setText(ui.alert, bad.length === 2 ? "Both sticks drifting" : bad.length ? bad[0] + " stick drifting" : rec.sticks.some(s => s?.round?.level === 2) ? "Stick not reaching the edge" : "");
   setHtml(ui.trial, trialHtml(rec));
-  setHtml(ui.dl, app.pdf?.rec === rec ? `Report made: ${esc(app.pdf.name)} <a class="btn small" href="${app.pdf.url}" target="_blank" rel="noopener">Open it</a>` : "");
+  setHtml(ui.dl, app.pdf?.rec === rec ? `<a class="btn small" href="${app.pdf.url}" target="_blank" rel="noopener" title="${esc(app.pdf.name)}">Open report</a>` : "");
   if (ui.stickTest) setHtml(ui.stickTest, stickPanel(rec));
 }
 
@@ -772,10 +771,11 @@ function tick(now) {
   const view = g ? sig(g) + "|" + app.recs.get(g.index).sticks.map(s => s && s.x + "/" + s.y) + "|" + app.recs.get(g.index).pick : "empty|" + app.lost;
   if (app.view !== view) {
     const was = app.view; app.view = view; g ? buildBody(g, app.recs.get(g.index)) : buildEmpty();
-    fitScreen();
-    if (g && (!was || was.startsWith("empty|"))) app.root.scrollIntoView({ block: "start" });   // a controller just showed up: bring the tester into view
+    // Size the drawing only when a controller first shows up (or the window is resized). Menus, calibration, an Xbox
+    // controller changing hands, notes appearing… keep the same size, so nothing jumps around.
+    if (g && (!was || was.startsWith("empty|"))) { fitScreen(); app.root.scrollIntoView({ block: "start" }); }
+    else if (g) keepSize();
   }
-  if (now - (app.fitAt || 0) > 1000) { app.fitAt = now; fitScreen(); }
   if (g) paint(g, app.recs.get(g.index));
   paintHold(app.recs.get(app.sel), now);
   paintMenu(now);
@@ -1049,7 +1049,10 @@ function paintTicket() {
 function startSend(m) {
   if (app.send && m.rec && m.rec.ticket === undefined) { m.next = "send"; return askTicket(m); }
   m.key = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;                         // same key on Try again, so the toolkit can tell a repeat
-  show(m, results(m.rec, m.scope).some(r => r.open) ? "left" : "sum");
+  // Untested items count the way the "Untested = FAILED" box says, and Send/Download just goes. The only stop: a PlayStation
+  // trial calibration that isn't saved yet (save it or not has to be decided before the report is made).
+  if (calReady(m.rec) && m.rec.cal.trial) return show(m, "sum");
+  return void sendAll(m, false);
 }
 const NO_INPUT = "NO INPUT", MAYBE = "Untested and/or No Input";
 const verdict = (rec, scope) => { const l = results(rec, scope), none = l.some(r => r.st === "none"); return l.some(r => r.st === "fail") || (none && rec.strict) ? "FAILED" : none ? "POTENTIAL ISSUES" : "PASSED"; };
@@ -1677,6 +1680,7 @@ function fitScreen() {
     const want = Math.max(320, Math.floor(room - (h - row) - 2));
     if (want < r.height - 1) { pad.style.maxWidth = `${Math.floor(r.width * want / r.height)}px`; h = el.getBoundingClientRect().height; }
   }
+  app.padMax = pad ? pad.style.maxWidth : "";
   let z = h > 0 ? Math.max(0.55, Math.min(1, room / h)) : 1;
   el.style.zoom = z < 0.995 ? z.toFixed(3) : "";
   for (let i = 0; i < 2 && el.style.zoom; i++) {                    // some parts don't shrink exactly in step: measure again and correct
@@ -1685,7 +1689,8 @@ function fitScreen() {
   }
   if (el.style.zoom !== was && app.view && !app.view.startsWith("empty|") && el.getBoundingClientRect().top < 0) app.root.scrollIntoView({ block: "start" });
 }
-function onResize() { if (app) { app.fitAt = 0; fitScreen(); } }
+function onResize() { if (app && app.view && !app.view.startsWith("empty|")) fitScreen(); }
+function keepSize() { const pad = app.el.querySelector(".gp-center .gp-pad"); if (pad) pad.style.maxWidth = app.padMax || ""; }
 
 /* ---------- contract ---------- */
 export async function mount(root, ctx = {}) {
