@@ -104,6 +104,8 @@ export default async (req, context) => {
     if (req.method === "GET" && route === "/android/safe-apps") return json(await safeApps(url.searchParams.get("platform")));
     if (req.method === "GET" && route === "/android/auto-rules") return json(await autoRules(url.searchParams.get("platform")));
     if (req.method === "GET" && route === "/android/ticket") return json({ ticket: await ticketByNumber(url.searchParams.get("num")) });
+    if (req.method === "GET" && route === "/controller/tickets") return json({ tickets: await controllerTickets() });
+    if (req.method === "GET" && route === "/controller/ticket") return json({ ticket: await controllerTicket(url.searchParams.get("num")) });
     if (req.method === "GET" && route === "/consult/config") return json(await consultConfig());
     if (req.method === "GET" && route === "/ticket-statuses") return json(await ticketStatuses());
     // 📋 Ticket worksheets (RepairShopr) — anyone signed in reads / fills them, using their own RS key when they have one.
@@ -135,6 +137,7 @@ export default async (req, context) => {
         case "/android/app-info":      return json(await appInfo(body.pkgs));
         case "/android/cleanup":       return json(await androidCleanup(me, body));
         case "/pctest/results":        return json(await pcTestResults(me, body));
+        case "/controller/results":    return json(await controllerResults(me, body));
         case "/android/checklist":     return json(await androidChecklist(me, body));
         case "/android/forget-removed": return json(await forgetRemoved(body.pkg, body.platform));   // any staff, from the scanner
         case "/android/classify":      return json(await classifyApp(body, { admin: !!(me.is_admin || me.is_keyholder) }));   // anyone adds; only admins remove/move
@@ -1050,6 +1053,90 @@ async function pcTestResults(me, { ticket, summary, results } = {}) {
   await sql`insert into notes (ticket_id, person_id, work_date, body, rs_posted) values (${id}, ${me.id}, ${today()}, ${body.slice(0, 4000)}, true)`;
   await invalidate(`comments:${id}`);
   return { ok: true, ticketId: id };
+}
+
+/* ---------------- 🎮 Controller Tester → ticket ----------------
+   Ticket list: from the ticket copy the toolkit already keeps (refreshed every minute) — no extra RepairShopr calls.
+   Send: a hidden, never-emailed note on the ticket, then the PDF report to a Discord webhook (CONTROLLER_PDF_WEBHOOK,
+   a Netlify environment variable) with just "#<ticket number>" as the message — attaching it to the ticket is handled
+   from Discord. Pressing Send again after an error never posts a second note or a second PDF: the app's send key is
+   remembered in controller_uploads (just the key + two yes/no flags — no PDF, no results, no calibration numbers). */
+const tidy = s => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+const ctTicket = t => ({ id: Number(t.id), number: String(t.num ?? t.number ?? ""), customer: t.customer || "", subject: t.subject || "", status: t.status || "" });
+async function controllerTickets() {
+  const list = (await cacheValue("tickets"))?.list || [];
+  return list.filter(t => tidy(t.issueType) === "game controller" && tidy(t.status) !== "resolved").map(ctTicket)
+    .sort((a, b) => Number(b.number) - Number(a.number));
+}
+async function controllerTicket(num) {
+  const n = String(num ?? "").trim();
+  if (!/^\d{1,10}$/.test(n)) throw new HttpError(400, "Type the ticket number (digits only)");
+  try { return ctTicket(await ticketByNumber(n)); }
+  catch (e) { if (e.status === 404) return null; throw new HttpError(502, `Couldn't look up ticket #${n}: ${e.message}`); }
+}
+async function controllerPdfToDiscord(num, file) {
+  const hook = String(process.env.CONTROLLER_PDF_WEBHOOK || "").trim();
+  if (!hook) return "The note posted, but the PDF wasn't sent: CONTROLLER_PDF_WEBHOOK isn't set in Netlify.";
+  try {
+    const form = new FormData();
+    form.append("payload_json", JSON.stringify({ content: `#${num}`, allowed_mentions: { parse: [] } }));
+    form.append("files[0]", new Blob([file.bytes], { type: "application/pdf" }), file.name);
+    const r = await fetch(hook + (hook.includes("?") ? "&" : "?") + "wait=true", { method: "POST", body: form, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return `The note posted, but Discord didn't take the PDF (HTTP ${r.status}).`;   // never echo the webhook address
+    return null;
+  } catch (e) { return `The note posted, but the PDF couldn't be sent to Discord (${e.name === "TimeoutError" ? "timed out" : "connection failed"}).`; }
+}
+async function controllerResults(me, b = {}) {
+  const num = String(b.ticket ?? "").trim();
+  if (!/^\d{1,10}$/.test(num)) throw new HttpError(400, "Type the ticket number (digits only)");
+  if (!b.results || b.results.schema !== "lr-controller-test/1") throw new HttpError(400, "These results come from a different version of the Controller Tester — reload the page");
+  const note = String(b.note ?? "").trim();
+  if (!note || note.length > 10000) throw new HttpError(400, note ? "The note is too long" : "The note is empty");
+  const sendKey = String(b.key ?? "").trim();
+  if (!/^[\w.-]{6,80}$/.test(sendKey)) throw new HttpError(400, "Missing send key — reload the page");
+  const files = Array.isArray(b.files) ? b.files : [];
+  if (files.length > 2) throw new HttpError(400, "Too many files");
+  let pdf = null;
+  if (files[0]) {
+    const bytes = Buffer.from(String(files[0].base64 || ""), "base64");
+    if (bytes.length > 8 * 1024 * 1024) throw new HttpError(400, "The PDF is too big");
+    if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") throw new HttpError(400, "The first file isn't a PDF");
+    pdf = { bytes, name: (String(files[0].name || "").replace(/[^\w.\- ]+/g, "").trim() || `controller-test-${num}`).replace(/(\.pdf)?$/i, ".pdf") };
+  }
+  const t = await controllerTicket(num);   // the server's own lookup — the id from the page isn't trusted
+  if (!t) throw new HttpError(404, `Ticket #${num} wasn't found in RepairShopr`);
+  const sql = db();
+  const key = crypto.createHash("sha256").update(`${num}|${sendKey}`).digest("hex").slice(0, 32);
+  const ref = "CT-" + key.slice(0, 8).toUpperCase();
+  const [mine] = await sql`insert into controller_uploads (key, ticket_id, ref, person_id) values (${key}, ${t.id}, ${ref}, ${me.id}) on conflict (key) do nothing returning key`;
+  const isNew = !!mine;
+  const [u] = await sql`select note_posted, pdf_sent, extract(epoch from now() - updated_at)::int as age from controller_uploads where key = ${key}`;
+  if (!u.note_posted) {
+    if (!isNew && u.age < 30) throw new HttpError(409, "Still sending — wait a few seconds, then press Send again");
+    // An earlier try stopped part-way: if its note made it onto the ticket anyway, don't post another.
+    let already = false;
+    if (!isNew) {
+      try { const r = await rs(`/tickets/${t.id}`); already = (r?.ticket?.comments || r?.comments || []).some(c => String(c.body || "").includes(`Ref ${ref}`)); }
+      catch (e) { throw new HttpError(502, `Couldn't reach RepairShopr to check ticket #${num} — try again in a minute`); }
+    }
+    if (!already) {
+      await sql`update controller_uploads set updated_at = now() where key = ${key}`;
+      try { await postComment(t.id, me.name, `${note}\n\nRef ${ref}`, keyFor(me), String(b.subject || "Controller test")); }
+      catch (e) {
+        await sql`delete from controller_uploads where key = ${key} and not note_posted`;   // nothing went out: Send again starts clean
+        throw new HttpError(502, `RepairShopr didn't take the note: ${e.message}`);
+      }
+    }
+    await sql`update controller_uploads set note_posted = true, updated_at = now() where key = ${key}`;
+    await sql`insert into notes (ticket_id, person_id, work_date, body, rs_posted) values (${t.id}, ${me.id}, ${today()}, ${`Controller test results posted (Ref ${ref})`}, true)`;
+    await invalidate(`comments:${t.id}`);
+  }
+  let warning = null;
+  if (pdf && !u.pdf_sent) {
+    warning = await controllerPdfToDiscord(num, pdf);
+    if (!warning) await sql`update controller_uploads set pdf_sent = true, updated_at = now() where key = ${key}`;
+  }
+  return warning ? { ok: true, ticketId: t.id, warning } : { ok: true, ticketId: t.id };
 }
 
 /* ---------------- ticket status (My Day: your queue + Awaiting Client) ---------------- */

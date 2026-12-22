@@ -1494,13 +1494,13 @@ let state = {
 
 /* ============ API ============ */
 let lastMutationStartedAt = 0;
-async function api(path, body) {
+async function api(path, body, { timeoutMs = 20000 } = {}) {
   const opts = { method: body === undefined ? "GET" : "POST", headers: {} };
   if (state.token) opts.headers.Authorization = "Bearer " + state.token;
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   // Never hang forever: give up after 20s with a clear message.
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   opts.signal = ctrl.signal;
   let res;
   try { res = await fetch("/api" + path, opts); }
@@ -4262,7 +4262,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-127";
+const APP_BUILD = "52-128";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -7593,7 +7593,17 @@ const LR_APPS = [
     ctx: () => ({ publicMode: !!state.publicMode, user: state.currentUser ? { name: state.currentUser.name, admin: !!state.currentUser.admin } : null, toast: showToast,
       // Posts the results to the ticket as a hidden, never-emailed note (server: POST /pctest/results). Public access can't upload.
       sendResults: state.publicMode ? undefined : async ({ ticket, summary, results }) => { await api("/pctest/results", { ticket, summary, results }); } }) },
+  { key: "controller", row: "Service Tools", name: "Controller Tester", icon: "🎮", color: "#7b3fe4", can: () => true, module: "/apps/controller-tester/controller-tester.js",
+    render: () => modAppSlot("controller"), open: () => modAppOpen("controller"),
+    // Tickets / ticket lookup / sending: signed-in staff only (the server refuses public sessions too). The app loads its own CSS.
+    ctx: () => ({ publicMode: !!state.publicMode, user: state.currentUser ? { name: state.currentUser.name, admin: !!state.currentUser.admin } : null, toast: showToast,
+      ...(state.publicMode ? {} : {
+        tickets: async () => (await api("/controller/tickets")).tickets,
+        findTicket: async num => (await api("/controller/ticket?num=" + encodeURIComponent(num))).ticket,   // null = no such ticket
+        sendResults: async d => api("/controller/results", { ...d, files: await Promise.all((d.files || []).map(async f => ({ name: f.name, type: f.type, base64: await blobBase64(f.blob) }))) }, { timeoutMs: 60000 }),
+      }) }) },
 ];
+const blobBase64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
 
 /* ---------- LR Apps that are their own ES module: mount(root, ctx) / unmount() ----------
    The app owns one <div> for good. render() rebuilds the page, so after every render the div is put back into its
