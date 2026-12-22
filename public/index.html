@@ -1308,6 +1308,7 @@
     .device-chip { white-space: normal; text-align: left; }
   }
 </style>
+<link rel="stylesheet" href="/apps/pc-tester/pc-tester.css">
 </head>
 <body>
 <div id="app"></div>
@@ -2020,7 +2021,22 @@ function showToast(msg, kind) {
 // Inputs that keep their value in state (oninput → draft) carry data-draft="1" and survive re-renders.
 // Any OTHER focused input (e.g. a Book Time cell mid-edit) or an open <select> blocks background re-renders.
 let pendingRender = false;
+// 🖱 A click only counts if the button you pressed is still there when you let go. The page rebuilds itself every
+// second (My Day / Team) and after every data refresh — so while a mouse button / finger is down, background
+// re-renders wait, and run right after the click lands.
+let pointerIsDown = false, pointerDownAt = 0;
+window.addEventListener("pointerdown", () => { pointerIsDown = true; pointerDownAt = Date.now(); }, true);
+const pointerReleased = () => {
+  if (!pointerIsDown) return;
+  pointerIsDown = false;
+  setTimeout(() => { if (pendingRender && safeToRerender()) render(); }, 0);   // after the click handler has run
+};
+window.addEventListener("pointerup", pointerReleased, true);
+window.addEventListener("pointercancel", pointerReleased, true);
+window.addEventListener("blur", pointerReleased);
 function safeToRerender() {
+  if (pointerIsDown && Date.now() - pointerDownAt < 8000) return false;   // (a "release" we never heard about stops counting after 8 s)
+  if (modAppBusy()) return false;   // a module LR App (PC Tester…) is open: data refreshes don't rebuild the page under it
   const a = document.activeElement;
   if (!a) return true;
   if (a.tagName === "SELECT") return false;
@@ -2046,6 +2062,7 @@ function render() {
   else if (state.screen === "login") app.innerHTML = renderLogin();
   else if (state.screen === "position") app.innerHTML = renderPosition();
   else app.innerHTML = renderApp();
+  modAppPlace();   // LR Apps that are their own module: put their element back, or unmount them if they left the screen
   for (const el of document.querySelectorAll("[data-keep-scroll]")) {
     const v = keepScroll[el.dataset.keepScroll];
     if (v) { el.scrollTop = v[0]; el.scrollLeft = v[1]; }
@@ -2440,6 +2457,7 @@ function logout(expired) {
   if (state.publicMode) { state.publicMode = false; state.me = null; state.ct = null; state.ac = null; state.ic = null; state.acPD = {}; }
   state.currentUser = null; state.acdOpen = null;
   state.position = null;
+  modAppsReset();   // e.g. the PC Tester's last run isn't shown to the next person
   showLogin(expired === true ? "Session expired — sign in again" : "");
 }
 
@@ -4244,7 +4262,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-126";
+const APP_BUILD = "52-127";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;
@@ -7570,7 +7588,41 @@ const LR_APPS = [
   { key: "consult", row: "Service Tools", name: "Consult Timer", icon: "⏱", color: "#ff8a00", can: () => true, render: () => renderConsult(), open: () => ctOpen() },
   { key: "cards", row: "Employee Tools", name: "CC Report", icon: "💳", color: "#1f8f5f", can: () => canSeeCardSales(),
     locked: "Needs the Sales, Float, Assistant Manager or Manager role", render: () => renderCardSalesTab(), open: () => loadCardInfo() },
+  { key: "pctest", row: "Service Tools", name: "PC Tester", icon: "🖥️", color: "#5b6cff", can: () => true, module: "/apps/pc-tester/pc-tester.js",
+    render: () => modAppSlot("pctest"), open: () => modAppOpen("pctest"),
+    ctx: () => ({ publicMode: !!state.publicMode, user: state.currentUser ? { name: state.currentUser.name, admin: !!state.currentUser.admin } : null, toast: showToast,
+      // Posts the results to the ticket as a hidden, never-emailed note (server: POST /pctest/results). Public access can't upload.
+      sendResults: state.publicMode ? undefined : async ({ ticket, summary, results }) => { await api("/pctest/results", { ticket, summary, results }); } }) },
 ];
+
+/* ---------- LR Apps that are their own ES module: mount(root, ctx) / unmount() ----------
+   The app owns one <div> for good. render() rebuilds the page, so after every render the div is put back into its
+   slot; when the app is no longer on screen (other tab, back button, logout…) it's unmounted. While one is open,
+   background re-renders (data refresh) wait, so the app isn't disturbed. */
+const modApps = {};   // key → { mod, root, mounted, loading }
+const modAppSlot = key => `<div id="modapp-slot-${key}"></div>`;
+const modAppShowing = key => state.screen === "app" && state.tab === "apps" && state.appOpen === key;
+const modAppBusy = () => !!(state.tab === "apps" && state.appOpen && modApps[state.appOpen]?.mounted);
+async function modAppOpen(key) {
+  const app = LR_APPS.find(a => a.key === key);
+  const m = (modApps[key] ||= { mod: null, root: Object.assign(document.createElement("div"), { id: "modapp-" + key }), mounted: false, loading: null });
+  try { m.mod ||= await (m.loading ||= import(app.module)); }
+  catch (e) { m.loading = null; showToast(`Couldn't load ${app.name}: ${e.message}`, "error"); return; }
+  if (!modAppShowing(key) || m.mounted) return;   // left before it finished loading, or already running
+  modAppPlace();
+  m.mounted = true;
+  try { await m.mod.mount(m.root, app.ctx()); }
+  catch (e) { m.mounted = false; showToast(`${app.name}: ${e.message}`, "error"); }
+}
+function modAppPlace() {
+  for (const [key, m] of Object.entries(modApps)) {
+    if (!modAppShowing(key)) { if (m.mounted) { m.mounted = false; Promise.resolve().then(() => m.mod.unmount()).catch(() => {}); } continue; }
+    const slot = document.getElementById("modapp-slot-" + key);
+    if (slot) slot.replaceWith(m.root);
+  }
+}
+function modAppsReset() { for (const m of Object.values(modApps)) { try { m.mod?.reset?.(); } catch (e) {} } }
+window.addEventListener("pagehide", () => { for (const m of Object.values(modApps)) if (m.mounted) { m.mounted = false; try { m.mod.unmount(); } catch (e) {} } });
 // Public access gets the Service Tools only.
 const appOk = a => (state.publicMode ? a.row === "Service Tools" : a.can());
 function openApp(key) {

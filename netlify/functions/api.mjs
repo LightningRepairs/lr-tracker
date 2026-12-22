@@ -1,6 +1,7 @@
 // All server endpoints for the Lightning Repairs tech tool, served at /api/*.
 // Secrets live in Netlify environment variables: DATABASE_URL, SESSION_SECRET, RS_API_KEY
 // (optional: RS_SUBDOMAIN, SHOP_TZ).
+import crypto from "node:crypto";
 import { db } from "../../lib/db.mjs";
 import { signToken, verifyToken, signSetupToken, verifySetupToken, signPublicToken, verifyPublicToken } from "../../lib/auth.mjs";
 import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
@@ -133,6 +134,7 @@ export default async (req, context) => {
         case "/schedule/calloff":      return json(await callOff(me, body));
         case "/android/app-info":      return json(await appInfo(body.pkgs));
         case "/android/cleanup":       return json(await androidCleanup(me, body));
+        case "/pctest/results":        return json(await pcTestResults(me, body));
         case "/android/checklist":     return json(await androidChecklist(me, body));
         case "/android/forget-removed": return json(await forgetRemoved(body.pkg, body.platform));   // any staff, from the scanner
         case "/android/classify":      return json(await classifyApp(body, { admin: !!(me.is_admin || me.is_keyholder) }));   // anyone adds; only admins remove/move
@@ -1001,6 +1003,53 @@ async function assignDiagnosis(me, { ticketId, personId, answer }) {
   }
   if (personId) await sql`update diag_prompts set person_id = ${String(personId)} where id = ${pr.id}`;
   return answerDiagnosis(me, { ticketId: id, complete: answer === "complete", bigRepair: true, preDiagnosed: answer === "pre" });
+}
+
+/* ---------------- 🖥️ PC Tester → ticket note ----------------
+   LR Apps → PC Tester posts its results here when a run finishes (or on Retry / Upload again). The note is hidden and
+   never emailed. A Retry after a slow answer must not post twice: each run has a key (ticket + start + finish time —
+   the same on Retry, new when a test is redone) remembered in pctest_uploads, and the note carries a short "Ref" so a
+   post that went through before an error can be found on the ticket. Only the key is kept, not the results. */
+async function pcTestResults(me, { ticket, summary, results } = {}) {
+  const num = String(ticket ?? "").trim();
+  if (!/^\d{1,10}$/.test(num)) throw new HttpError(400, "Type the ticket number (digits only)");
+  if (typeof summary !== "string" || !summary.trim()) throw new HttpError(400, "The results summary is empty");
+  if (summary.length > 10000) throw new HttpError(400, "The results summary is too long");
+  if (!results || results.schema !== "lr-pc-test/1") throw new HttpError(400, "These results come from a different version of the PC Tester — reload the page");
+  let t;
+  try { t = await ticketByNumber(num); }
+  catch (e) { throw new HttpError(e.status === 404 ? 404 : 502, e.status === 404 ? `Ticket #${num} wasn't found in RepairShopr` : `Couldn't look up ticket #${num}: ${e.message}`); }
+  const id = Number(t.id);
+  const key = crypto.createHash("sha256").update(`${num}|${results.startedAt || ""}|${results.finishedAt || ""}`).digest("hex").slice(0, 32);
+  const ref = "PT-" + key.slice(0, 8).toUpperCase();
+  const sql = db();
+  const [mine] = await sql`insert into pctest_uploads (key, ticket_id, ref, person_id) values (${key}, ${id}, ${ref}, ${me.id})
+                           on conflict (key) do nothing returning key`;
+  if (!mine) {
+    const [u] = await sql`select state, extract(epoch from now() - updated_at)::int as age from pctest_uploads where key = ${key}`;
+    if (u?.state === "posted") return { ok: true, ticketId: id, duplicate: true };
+    if (u?.state === "posting" && u.age < 30) throw new HttpError(409, "Still uploading — wait a few seconds, then press Retry");
+    // An earlier try stopped part-way: if its note made it onto the ticket anyway, don't post another.
+    try {
+      const r = await rs(`/tickets/${id}`);
+      if ((r?.ticket?.comments || r?.comments || []).some(c => String(c.body || "").includes(`Ref ${ref}`))) {
+        await sql`update pctest_uploads set state = 'posted', updated_at = now() where key = ${key}`;
+        return { ok: true, ticketId: id, duplicate: true };
+      }
+    } catch (e) { throw new HttpError(502, `Couldn't reach RepairShopr to check ticket #${num} — try again in a minute`); }
+    await sql`update pctest_uploads set state = 'posting', updated_at = now(), person_id = ${me.id} where key = ${key}`;
+  }
+  const body = `${summary.trim()}\n\nRef ${ref}`;
+  try { await postComment(id, me.name, body, keyFor(me)); }
+  catch (e) {
+    await sql`delete from pctest_uploads where key = ${key} and state = 'posting'`;
+    throw new HttpError(502, `RepairShopr didn't take the note: ${e.message}`);
+  }
+  await sql`update pctest_uploads set state = 'posted', updated_at = now() where key = ${key}`;
+  // Like any note left from the toolkit: shows on the ticket's notes / counts as a note today.
+  await sql`insert into notes (ticket_id, person_id, work_date, body, rs_posted) values (${id}, ${me.id}, ${today()}, ${body.slice(0, 4000)}, true)`;
+  await invalidate(`comments:${id}`);
+  return { ok: true, ticketId: id };
 }
 
 /* ---------------- ticket status (My Day: your queue + Awaiting Client) ---------------- */
