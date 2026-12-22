@@ -1151,6 +1151,7 @@
   .card-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   td.num-r, th.num-r { text-align: right; font-variant-numeric: tabular-nums; }
   .del-person { color: var(--critical); }
+  .team-pos { font-size: 12px; padding: 3px 6px; max-width: 170px; }
   .default-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 6px; margin-left: 4px; }
   .note-chip { font-size: 11.5px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; white-space: nowrap; background: var(--surface-2); }
   .note-chip.solo { border-color: color-mix(in srgb, var(--brand-blue) 55%, transparent); color: var(--brand-blue); }
@@ -2365,7 +2366,7 @@ async function enterApp() {
   applyServerState(data);
   const me = state.currentUser;
   const todays = state.attendance[me.id];
-  if (todays) {
+  if (todays && todays !== OFF_TODAY) {                       // (an admin marked them "Off today", but here they are: pick a role)
     state.position = todays;
     state.screen = "app";
   } else if (me.positions.length <= 1) {
@@ -3760,6 +3761,19 @@ function renderTeamBook() {
     </div>`;
 }
 // Role someone is working today: what they picked when they logged in, else their default role.
+const OFF_TODAY = "Off today";   // admin, Team tab: no book-time goal today
+// Admin, Team tab: change someone's role for today, mark them off, or put them back on their default.
+function adminPosition(personId, v) {
+  const position = v === "__default" ? null : v;
+  mutate("/admin/position", { personId, position }, () => { if (position) state.attendance[personId] = position; else delete state.attendance[personId]; });
+}
+function positionCell(id, pos, picked) {
+  if (!state.currentUser?.admin) return `${esc(pos || "—")}${picked ? "" : ` <span class="default-tag" title="Hasn't logged in today — using their default role">default</span>`}`;
+  const cur = state.attendance[id] || "__default", def = PEOPLE[id]?.defaultPosition;
+  const opt = (v, l) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`;
+  return `<select id="tpos-${esc(id)}" class="setting-select team-pos" onchange="adminPosition(${jsArg(id)}, this.value)" title="Today's role (admin)">
+    ${opt("__default", `${def || "No role"} (default)`)}${POSITIONS.map(p => opt(p, p)).join("")}${opt(OFF_TODAY, "Off today — no goal")}</select>`;
+}
 function todaysPosition(id) {
   if (id === state.me && state.position) return state.position;
   return state.attendance[id] || (PEOPLE[id] && PEOPLE[id].defaultPosition) || null;
@@ -3806,7 +3820,7 @@ function renderTeam() {
     return `
       <tr>
         <td><div class="person-cell" title="Active today: ${esc(why)}"><div class="avatar" style="background:${esc(p.color)}">${esc(p.initials)}</div>${esc(p.name)}${anyRunning ? '<span class="live-dot" style="margin-left:8px" title="Timer running"></span>' : ''}</div></td>
-        <td>${esc(pos || "—")}${picked ? "" : ` <span class="default-tag" title="Hasn't logged in today — using their default role">default</span>`}</td>
+        <td>${positionCell(id, pos, picked)}</td>
         <td>${goals ? `<div class="mini-meter-track"><div class="mini-meter-fill book" style="width:${bookPct}%"></div></div>${fmtHM(totals.book)} / ${fmtHM(goals.book)}` : '—'}</td>
         <td class="num-cell">${statNum(id, "pushed")}</td>
         <td class="num-cell">${statNum(id, "diagnosed")}</td>
@@ -4221,7 +4235,7 @@ function renderAdminMenu() {
     </div>
   `;
 }
-const APP_BUILD = "52-132";
+const APP_BUILD = "52-133";
 function backCrumb() {
   if (!state.currentUser?.admin) return `<div class="breadcrumb"><button class="btn ghost small" onclick="location.hash = '#apps/mobile'">&larr; Mobile Scanner</button></div>`;   // 🔑 keyholder
   if (ADMIN_APPS.some(x => x.key === state.adminSection)) return `<div class="breadcrumb"><button class="btn ghost small" onclick="openAdminSection('apps')">&larr; App settings</button></div>`;

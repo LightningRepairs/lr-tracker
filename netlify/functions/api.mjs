@@ -37,6 +37,7 @@ const TICKETS_WAIT_MS = 4500, USERS_WAIT_MS = 3000;
 export const config = { path: "/api/*" };
 
 const POSITIONS = ["Technician", "Float", "Sales", "Assistant Manager", "Manager"];
+const OFF_TODAY = "Off today";   // set by an admin on the Team tab: no book-time goal today (e.g. credited for a ticket closed while they're out)
 // Daily goals per position, in minutes (null = no goal). Admin can change them; these are the defaults.
 const DEFAULT_GOALS = {
   "Technician":        { book: 360, actual: 360 },
@@ -179,6 +180,7 @@ export default async (req, context) => {
           case "/admin/open-hours":         return json(await setSetting("open_hours", cleanOpenHours(body)));
           case "/admin/revoke":             return json(await revokeCredit(me, body));
           case "/admin/diag-assign":        return json(await assignDiagnosis(me, body));
+          case "/admin/position":           return json(await adminSetPosition(body));
           case "/admin/booktime-rules":     return json(await saveBtRules(body));
           case "/admin/worksheet-rules":    return json({ ok: true, rules: await saveWorksheetRules(body.rules) });
           case "/admin/booktime-reread":    return json(await btReread(body));
@@ -559,7 +561,7 @@ async function buildState(me, { force = false } = {}) {
   // Who has shown up today (Team tab lists only them). Any one signal is enough.
   const activeToday = {};
   const mark = (pid, why) => { if (pid && personToday[pid]) (activeToday[pid] ||= new Set()).add(why); };
-  for (const a of attendanceRows) mark(a.person_id, "logged in");
+  for (const a of attendanceRows) if (a.position !== OFF_TODAY) mark(a.person_id, "logged in");
   for (const t of rsList) for (const uid of t.noteByToday || []) mark(personByRsUser.get(uid), "RepairShopr note");
   // 📝 Every ticket someone left a note on today (RepairShopr comment feed + notes made in the app).
   const notedToday = [];
@@ -709,6 +711,16 @@ async function buildState(me, { force = false } = {}) {
 }
 
 /* ---------------- mutations ---------------- */
+// Admin, Team tab: someone's role for today, "Off today", or null = back to their default (as if they hadn't signed in).
+async function adminSetPosition({ personId, position }) {
+  const [p] = await db()`select id from people where id = ${String(personId || "")} and active`;
+  if (!p) throw new HttpError(404, "Unknown person");
+  if (position == null || position === "") { await db()`delete from attendance where person_id = ${p.id} and work_date = ${today()}`; return { ok: true }; }
+  if (!POSITIONS.includes(position) && position !== OFF_TODAY) throw new HttpError(400, "Pick a role");
+  await db()`insert into attendance (person_id, work_date, position) values (${p.id}, ${today()}, ${position})
+             on conflict (person_id, work_date) do update set position = excluded.position`;
+  return { ok: true };
+}
 async function setPosition(me, { position }) {
   if (!(me.positions || []).includes(position)) throw new HttpError(400, "That position isn't assigned to you");
   await db()`insert into attendance (person_id, work_date, position) values (${me.id}, ${today()}, ${position})
