@@ -1004,8 +1004,8 @@ async function assignDiagnosis(me, { ticketId, personId, answer }) {
 /* ---------------- 🖥️ PC Tester → ticket note ----------------
    LR Apps → PC Tester posts its results here when a run finishes (or on Retry / Upload again). The note is hidden and
    never emailed. A Retry after a slow answer must not post twice: each run has a key (ticket + start + finish time —
-   the same on Retry, new when a test is redone) remembered in pctest_uploads, and the note carries a short "Ref" so a
-   post that went through before an error can be found on the ticket. Only the key is kept, not the results. */
+   the same on Retry, new when a test is redone) remembered in pctest_uploads; a post that went through before an error is
+   recognised on the ticket by the note's own text. Only the key is kept, not the results. */
 async function pcTestResults(me, { ticket, summary, results } = {}) {
   const num = String(ticket ?? "").trim();
   if (!/^\d{1,10}$/.test(num)) throw new HttpError(400, "Type the ticket number (digits only)");
@@ -1028,14 +1028,14 @@ async function pcTestResults(me, { ticket, summary, results } = {}) {
     // An earlier try stopped part-way: if its note made it onto the ticket anyway, don't post another.
     try {
       const r = await rs(`/tickets/${id}`);
-      if ((r?.ticket?.comments || r?.comments || []).some(c => String(c.body || "").includes(`Ref ${ref}`))) {
+      if ((r?.ticket?.comments || r?.comments || []).some(c => flat(c.body) === flat(summary.trim()))) {   // the note's own text (no Ref line)
         await sql`update pctest_uploads set state = 'posted', updated_at = now() where key = ${key}`;
         return { ok: true, ticketId: id, duplicate: true };
       }
     } catch (e) { throw new HttpError(502, `Couldn't reach RepairShopr to check ticket #${num} — try again in a minute`); }
     await sql`update pctest_uploads set state = 'posting', updated_at = now(), person_id = ${me.id} where key = ${key}`;
   }
-  const body = `${summary.trim()}\n\nRef ${ref}`;
+  const body = summary.trim();
   try { await postComment(id, me.name, body, keyFor(me)); }
   catch (e) {
     await sql`delete from pctest_uploads where key = ${key} and state = 'posting'`;
@@ -1079,6 +1079,10 @@ async function controllerPdfToDiscord(num, file) {
     return null;
   } catch (e) { return `The note posted, but the PDF couldn't be sent to Discord (${e.name === "TimeoutError" ? "timed out" : "connection failed"}).`; }
 }
+// The ticket note: the app's text, plus a line about the PDF when one is being sent. (No "Ref" line: an interrupted send
+// is recognised by the note's own text, compared without spacing differences.)
+const controllerNoteBody = (note, withPdf) => `${note}${withPdf ? "\n\n📎 PDF of test results will be uploaded shortly." : ""}`;
+const flat = s => String(s ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/\s+/g, " ").trim();
 async function controllerResults(me, b = {}) {
   const num = String(b.ticket ?? "").trim();
   if (!/^\d{1,10}$/.test(num)) throw new HttpError(400, "Type the ticket number (digits only)");
@@ -1109,20 +1113,19 @@ async function controllerResults(me, b = {}) {
     // An earlier try stopped part-way: if its note made it onto the ticket anyway, don't post another.
     let already = false;
     if (!isNew) {
-      try { const r = await rs(`/tickets/${t.id}`); already = (r?.ticket?.comments || r?.comments || []).some(c => String(c.body || "").includes(`Ref ${ref}`)); }
+      try { const r = await rs(`/tickets/${t.id}`), want = flat(controllerNoteBody(note, !!pdf)); already = (r?.ticket?.comments || r?.comments || []).some(c => flat(c.body) === want); }
       catch (e) { throw new HttpError(502, `Couldn't reach RepairShopr to check ticket #${num} — try again in a minute`); }
     }
     if (!already) {
       await sql`update controller_uploads set updated_at = now() where key = ${key}`;
-      const pdfLine = pdf ? "\n\nPDF of test results will be uploaded shortly." : "";
-      try { await postComment(t.id, me.name, `${note}${pdfLine}\n\nRef ${ref}`, keyFor(me), String(b.subject || "Controller test")); }
+      try { await postComment(t.id, me.name, controllerNoteBody(note, !!pdf), keyFor(me), String(b.subject || "Controller test")); }
       catch (e) {
         await sql`delete from controller_uploads where key = ${key} and not note_posted`;   // nothing went out: Send again starts clean
         throw new HttpError(502, `RepairShopr didn't take the note: ${e.message}`);
       }
     }
     await sql`update controller_uploads set note_posted = true, updated_at = now() where key = ${key}`;
-    await sql`insert into notes (ticket_id, person_id, work_date, body, rs_posted) values (${t.id}, ${me.id}, ${today()}, ${`Controller test results posted (Ref ${ref})`}, true)`;
+    await sql`insert into notes (ticket_id, person_id, work_date, body, rs_posted) values (${t.id}, ${me.id}, ${today()}, ${"Controller test results posted"}, true)`;
     await invalidate(`comments:${t.id}`);
   }
   let warning = null;

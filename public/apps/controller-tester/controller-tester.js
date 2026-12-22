@@ -42,7 +42,7 @@ function vidPid(id) {
 }
 function niceName(id) {
   const n = id.replace(/^[0-9a-f]{1,4}-[0-9a-f]{1,4}-/i, "").replace(/\s*\((?:[^()]*(?:STANDARD GAMEPAD|Vendor:|XInput)[^()]*)\)\s*/i, " ").trim();
-  return n || "Controller";
+  return /^xbox 360 controller$/i.test(n) ? "Xbox Controller" : n || "Controller";   // Windows calls every XInput pad (One, Series…) "Xbox 360"
 }
 
 /* ---------- layouts: where things sit on the real controller ----------
@@ -593,8 +593,8 @@ function buildBody(g, rec) {
       <button type="button" class="btn small" data-act="menu">Menu${isSony(rec) || isXb(rec) ? " / Calibrate" : ""}</button>
       ${rec.usb ? `<button type="button" class="btn small" data-act="giveback">Give back to Windows</button>` : ""}
       <button type="button" class="btn small" data-act="reset">Reset results</button>
-      <span class="gp-pdf"><button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button>
-        ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : canAdd(rec) ? `<button type="button" class="btn small" data-act="addticket">Upload results to a ticket</button>` : ""}
+      <span class="gp-pdf">${canAdd(rec) ? `<button type="button" class="btn small" data-act="addticket">Connect to a ticket</button>` : ""}<button type="button" class="btn small ${sends(rec) ? "" : "primary"}" data-act="pdf">Download PDF</button>
+        ${sends(rec) ? `<button type="button" class="btn small primary" data-act="send">Send results to RepairShopr</button>` : ""}
         <label><input type="checkbox" data-strict ${rec.strict ? "checked" : ""}> Untested = FAILED</label></span>
     </div>
     <div class="gp-trial"></div><div class="gp-dl"></div>
@@ -1224,7 +1224,6 @@ function countTurns(m, p, now) {
   m.lastA = a;
 }
 // Which stick, which way, how far: all of it drawn, so nobody has to read it.
-const TURN_ARROW = '<path d="M0 -84A84 84 0 0 1 72.7 -42" /><path class="gp-turn-tip" d="M86 -52L77 -22L55 -44Z"/>';       // points clockwise; mirrored for the other way
 function rollHtml(m) {
   const L = LAYOUTS.xbox, k = m.step, side = k ? "Right" : "Left";
   return `<ol class="gp-steps">${[["Left", "↻"], ["Left", "↺"], ["Right", "↻"], ["Right", "↺"]].map(([n, a]) => `<li>${n} <b>${a}</b></li>`).join("")}</ol>
@@ -1232,7 +1231,6 @@ function rollHtml(m) {
       <figure><svg viewBox="30 95 940 640" role="img" aria-label="${side} stick highlighted"><path class="gp-body-line" d="${bodyPath(L.body)}"/>
         ${L.sticks.map(([x, y], i) => `<g transform="translate(${x} ${y})" class="${i === k ? "gp-pick-me" : "gp-not-me"}"><circle r="104" class="gp-halo"/><circle r="82" class="gp-knob"/><text y="26" text-anchor="middle">${i ? "R" : "L"}</text></g>`).join("")}</svg><figcaption>${side.toUpperCase()} stick</figcaption></figure>
       <figure><svg viewBox="-130 -130 260 260" role="img" aria-label="Direction to roll"><g class="gp-dial"><circle class="gp-dial-track" r="116" pathLength="${XB_TURNS}" stroke-dasharray=".94 .06" transform="rotate(-90)"/><circle class="gp-dial-fill" r="116" pathLength="${XB_TURNS}" transform="rotate(-90)" stroke-dasharray="0 ${XB_TURNS}"/>
-        <g class="gp-turner">${TURN_ARROW}<g transform="rotate(180)">${TURN_ARROW}</g></g>
         </g><circle class="gp-plot-well gp-dial-well" r="58"/><g class="gp-dial"><g class="gp-pace" style="animation-duration:${XB_PACE_S}s"><circle class="gp-pace-dot" cx="0" cy="-58" r="17"/></g></g><circle class="gp-dial-dot" r="15"/></svg><figcaption data-way-text></figcaption></figure>
     </div>
     <div class="gp-roll-say" role="status"></div><p class="gp-roll-tip">Push the stick to the edge and keep up with the moving ring, no faster. Don't unplug the controller.</p><div class="gp-acts">${mBtn("stop", "Stop")}</div>`;
@@ -1670,10 +1668,13 @@ function fitScreen() {
   const el = app?.el; if (!el || !el.isConnected) return;
   const was = el.style.zoom, pad = el.querySelector(".gp-center .gp-pad");
   el.style.zoom = ""; if (pad) pad.style.maxWidth = "";           // measure at natural size (nothing is painted in between)
-  const room = window.innerHeight - 12;
+  const axes = el.querySelector(".gp-axes");                       // the raw axes row may sit below the fold (it's for odd controllers)
+  const room = window.innerHeight - 12 + (axes ? axes.getBoundingClientRect().height + 18 : 0);
   let h = el.getBoundingClientRect().height;
   if (pad && h > room) {
-    const r = pad.getBoundingClientRect(), want = Math.max(320, r.height - (h - room));
+    // The drawing may be as tall as the window leaves for the middle row (everything above and below it stays as is).
+    const r = pad.getBoundingClientRect(), row = el.querySelector(".gp-main")?.getBoundingClientRect().height || r.height;
+    const want = Math.max(320, Math.floor(room - (h - row) - 2));
     if (want < r.height - 1) { pad.style.maxWidth = `${Math.floor(r.width * want / r.height)}px`; h = el.getBoundingClientRect().height; }
   }
   let z = h > 0 ? Math.max(0.55, Math.min(1, room / h)) : 1;
