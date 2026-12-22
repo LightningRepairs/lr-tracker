@@ -5,7 +5,7 @@ import { db } from "../../lib/db.mjs";
 import { signToken, verifyToken, signSetupToken, verifySetupToken, signPublicToken, verifyPublicToken } from "../../lib/auth.mjs";
 import { pinPeople, passwordLogin, pinLogin, oldPinCheck, finishSetup, changeOwn, setFirstPin, adminCredentials, checkUsername, checkPassword, SigninError,
          publicAccessInfo, setPublicPin, publicLogin, publicStillOn } from "../../lib/signin.mjs";
-import { today, shopDate, shopOffset, shopTimeOfDay } from "../../lib/time.mjs";
+import { today, shopDate, shopOffset, shopTimeOfDay, startOfShopDayISO } from "../../lib/time.mjs";
 import { effectiveDevice, creditedMinutes, repairMinutes, ticketBookMinutes, multiRepairMinutes, SPECIAL_COLS, subOk } from "../../lib/booktime.mjs";
 import {
   getTickets, getUsers, assignTicket, setTicketIssueType, setTicketStatus, ticketStatusList, postComment, invalidate, patchCachedTicket, probeRs, RsError, RS_SUBDOMAIN,
@@ -366,7 +366,7 @@ async function buildState(me, { force = false } = {}) {
     union select ticket_id from timers where state in ('running','paused')
     union select ticket_id from notes where work_date = ${t0}
     union select ticket_id from completions where work_date = ${t0}
-    union select ticket_id from diag_prompts where state = 'pending'
+    union select ticket_id from diag_prompts where state = 'pending' and created_at >= ${startOfShopDayISO()}
     union select ticket_id from push_log where work_date = ${t0}`;
   const extraIds = extraIdRows.map(r => Number(r.ticket_id)).filter(id => id > 0 && !openIds.has(id));
   const ids = [...openIds, ...extraIds];
@@ -385,8 +385,8 @@ async function buildState(me, { force = false } = {}) {
     sql`select person_id, sum(seconds)::int as s from time_entries where work_date = ${t0} group by 1`,
     sql`select person_id, ticket_id, running_since from timers where state = 'running'`,
     sql`select ticket_id, person_id from queue_log where ticket_id = any(${ids}::bigint[]) and work_date = ${t0}`,
-    sql`select * from diag_prompts where state = 'pending'`,
-    sql`select person_id, sum(credited_minutes)::int as m from work_log where work_date = ${t0} and outcome = 'diagnosis_completed' group by 1`,
+    sql`select * from diag_prompts where state = 'pending' and created_at >= ${startOfShopDayISO()}`,   // answer the same day or lose it
+    sql`select ticket_id, person_id, credited_minutes::int as m from work_log where work_date = ${t0} and outcome = 'diagnosis_completed'`,
     sql`select distinct person_id from notes where work_date = ${t0}`,
     cacheValue("money", sql).then(value => [{ value }]),
     sql`select ticket_id, person_id, to_status, created_at from push_log where work_date = ${t0}`,
@@ -533,11 +533,21 @@ async function buildState(me, { force = false } = {}) {
 
   const personToday = {};
   for (const p of peopleRows) personToday[p.id] = { bookSec: 0, spentSec: 0, runningSince: null, runningTicketId: null };
+  // 📖 Admins also get WHAT makes up each person's book time (Team book time → click a name): one line per ticket.
+  const bookItems = me.is_admin ? {} : null;
+  const addItem = (pid, item) => { if (bookItems) (bookItems[pid] ||= []).push(item); };
   // + diagnosis credits claimed today
-  for (const r of diagCreditRows) if (personToday[r.person_id]) personToday[r.person_id].bookSec += (r.m || 0) * 60;
+  for (const r of diagCreditRows) if (personToday[r.person_id]) {
+    personToday[r.person_id].bookSec += (r.m || 0) * 60;
+    addItem(r.person_id, { ticketId: Number(r.ticket_id), kind: "diagnosis", sec: (r.m || 0) * 60 });
+  }
   // Book time = each ticket resolved today, worth its repair type's minutes, split by credit shares.
-  for (const c of completionBy.values()) {
-    for (const sh of c.shares) if (personToday[sh.personId]) personToday[sh.personId].bookSec += Math.round((c.bookMinutes || 0) * 60 * sh.pct / 100);
+  for (const [id, c] of completionBy) {
+    for (const sh of c.shares) if (personToday[sh.personId]) {
+      const sec = Math.round((c.bookMinutes || 0) * 60 * sh.pct / 100);
+      personToday[sh.personId].bookSec += sec;
+      addItem(sh.personId, { ticketId: id, kind: id < 0 ? "refurb" : "repair", sec, pct: sh.pct, fullSec: (c.bookMinutes || 0) * 60, revoked: !!c.revoked });
+    }
   }
   for (const r of spentTodayRows) if (personToday[r.person_id]) personToday[r.person_id].spentSec = r.s;
   for (const r of runningRows) if (personToday[r.person_id]) { personToday[r.person_id].runningSince = ms(r.running_since); personToday[r.person_id].runningTicketId = Number(r.ticket_id); }
@@ -686,6 +696,7 @@ async function buildState(me, { force = false } = {}) {
     settings,
     tickets,
     personToday,
+    bookItems,
     notedToday,
     teamStats: teamStatsOut,
     statTickets,
@@ -977,6 +988,7 @@ async function assignDiagnosis(me, { ticketId, personId, answer }) {
     const [p] = await sql`select id from people where id = ${String(personId || "")}`;
     if (!p) throw new HttpError(400, "Pick who did it");
   }
+  await expireOldDiagPrompts();
   let [pr] = await sql`select * from diag_prompts where ticket_id = ${id} and state = 'pending'`;
   if (!pr) {
     // Team tab → Pushed: no question open (it was already answered, or never asked) — an admin can still give it.
@@ -1083,6 +1095,11 @@ async function setCredit(me, { ticketId, shares, primary }) {
   return { ok: true, reassigned: !isRefurb && !!newPrimary && newPrimary !== c.primary_person };
 }
 
+// ⏰ Diagnosis questions are answered the same day or lost: at midnight any still-open question expires
+// (the every-minute job does this too). Expired = gone for good; it doesn't block a new push asking again.
+async function expireOldDiagPrompts(sql = db()) {
+  await sql`update diag_prompts set state = 'expired', answered_at = now() where state = 'pending' and created_at < ${startOfShopDayISO()}`;
+}
 // Answer the "Is the diagnosis 100% completed?" question.
 //  complete = false            → question goes away; diagnosis can still be claimed later (next queue → diagnosis move).
 //  complete = true, big = true  → diagnosis credit = the ticket's Diagnostics book time (30m).
@@ -1091,9 +1108,10 @@ async function setCredit(me, { ticketId, shares, primary }) {
 async function answerDiagnosis(me, { ticketId, complete, bigRepair, preDiagnosed }) {
   const id = ticketIdOf(ticketId);
   const t0 = today();
+  await expireOldDiagPrompts();
   return db().begin(async tx => {
     const [pr] = await tx`select * from diag_prompts where ticket_id = ${id} and state = 'pending' for update`;
-    if (!pr) throw new HttpError(404, "There's no diagnosis question open for this ticket");
+    if (!pr) throw new HttpError(404, "There's no diagnosis question open for this ticket (they expire at midnight)");
     if (pr.person_id !== me.id && !me.is_admin) throw new HttpError(403, "That question belongs to whoever had the ticket");
     if (preDiagnosed) {
       // Checked in already diagnosed: no diagnosis credit, and the question never comes back for this ticket.

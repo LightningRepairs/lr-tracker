@@ -9,8 +9,12 @@ import { syncCardSales, valorConfigured } from "../../lib/valor.mjs";
 import { runScheduledCardReport } from "../../lib/ccauto.mjs";
 import { getSchedule } from "../../lib/schedule-api.mjs";
 import { db } from "../../lib/db.mjs";
+import { startOfShopDayISO } from "../../lib/time.mjs";
 
 export default async () => {
+  // ⏰ Diagnosis questions not answered by midnight are lost (answer the same day or lose it).
+  try { await db()`update diag_prompts set state = 'expired', answered_at = now() where state = 'pending' and created_at < ${startOfShopDayISO()}`; }
+  catch (e) { console.warn("expire diag prompts", e.message); }
   const r = await syncFromRs({ force: true });
   let timers = "", money = "";
   try { const t = (await syncTimersThrottled(r.peopleRows, { maxAgeSec: 0 })).value; timers = ` · timers: ${t.running} running, ${t.paused} paused${t.autoPaused ? `, auto-paused ${t.autoPaused}` : ""}`; }
